@@ -983,12 +983,12 @@
           tabindex="-1"
           onkeydown={handleTableKeydown}
         >
-          <table class="w-full border-collapse text-left text-sm">
+          <table class="w-full border-collapse text-left text-sm whitespace-nowrap">
             <thead
-              class="sticky top-0 z-10 border-b border-neutral-200 bg-neutral-50 text-xs font-medium text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950/95 dark:text-neutral-400"
+              class="sticky top-0 z-10 border-b border-neutral-200 bg-neutral-50 text-xs font-medium whitespace-nowrap text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950/95 dark:text-neutral-400"
             >
               <tr>
-                <th class="w-8 px-2.5 py-2">
+                <th class="w-8 px-2 py-1.5">
                   <input
                     type="checkbox"
                     aria-label="Select all visible tracks"
@@ -997,7 +997,8 @@
                     class="accent-amber-600"
                   />
                 </th>
-                <th class="px-3 py-2" aria-sort={ariaSort('title')}>
+                <th class="w-9 p-0" aria-label="Cover"></th>
+                <th class="px-2.5 py-1.5" aria-sort={ariaSort('title')}>
                   <button
                     type="button"
                     onclick={() => toggleSort('title')}
@@ -1007,7 +1008,7 @@
                   </button>
                 </th>
                 {#if colArtist}
-                  <th class="hidden px-3 py-2 sm:table-cell" aria-sort={ariaSort('artist')}>
+                  <th class="hidden px-2.5 py-1.5 sm:table-cell" aria-sort={ariaSort('artist')}>
                     <button
                       type="button"
                       onclick={() => toggleSort('artist')}
@@ -1017,7 +1018,7 @@
                     </button>
                   </th>
                 {/if}
-                <th class="px-3 py-2" aria-sort={ariaSort('format')}>
+                <th class="px-2.5 py-1.5" aria-sort={ariaSort('format')}>
                   <button
                     type="button"
                     onclick={() => toggleSort('format')}
@@ -1027,7 +1028,7 @@
                   </button>
                 </th>
                 {#if colCodec}
-                  <th class="px-3 py-2" aria-sort={ariaSort('codec')}>
+                  <th class="px-2.5 py-1.5" aria-sort={ariaSort('codec')}>
                     <button
                       type="button"
                       onclick={() => toggleSort('codec')}
@@ -1038,7 +1039,7 @@
                   </th>
                 {/if}
                 {#if colSampleRate}
-                  <th class="px-3 py-2 text-right" aria-sort={ariaSort('sampleRate')}>
+                  <th class="px-2.5 py-1.5 text-right" aria-sort={ariaSort('sampleRate')}>
                     <button
                       type="button"
                       onclick={() => toggleSort('sampleRate')}
@@ -1049,7 +1050,7 @@
                   </th>
                 {/if}
                 {#if colBitrate}
-                  <th class="px-3 py-2 text-right" aria-sort={ariaSort('bitrate')}>
+                  <th class="px-2.5 py-1.5 text-right" aria-sort={ariaSort('bitrate')}>
                     <button
                       type="button"
                       onclick={() => toggleSort('bitrate')}
@@ -1059,7 +1060,7 @@
                     </button>
                   </th>
                 {/if}
-                <th class="px-3 py-2 text-right" aria-sort={ariaSort('duration')}>
+                <th class="px-2.5 py-1.5 text-right" aria-sort={ariaSort('duration')}>
                   <button
                     type="button"
                     onclick={() => toggleSort('duration')}
@@ -1069,7 +1070,7 @@
                   </button>
                 </th>
                 {#if colSize}
-                  <th class="px-3 py-2 text-right" aria-sort={ariaSort('size')}>
+                  <th class="px-2.5 py-1.5 text-right" aria-sort={ariaSort('size')}>
                     <button
                       type="button"
                       onclick={() => toggleSort('size')}
@@ -1079,8 +1080,8 @@
                     </button>
                   </th>
                 {/if}
-                <th class="px-3 py-2">Original tag</th>
-                <th class="px-3 py-2" aria-sort={ariaSort('genre')}>
+                <th class="px-2.5 py-1.5">Original tag</th>
+                <th class="px-2.5 py-1.5" aria-sort={ariaSort('genre')}>
                   <button
                     type="button"
                     onclick={() => toggleSort('genre')}
@@ -1089,7 +1090,7 @@
                     Effective genre {sortKey === 'genre' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
                   </button>
                 </th>
-                <th class="px-3 py-2">Status</th>
+                <th class="px-2.5 py-1.5">Status</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-neutral-200/80 dark:divide-neutral-800/80">
@@ -1097,13 +1098,13 @@
                 {@const res = resolutionLabel(track)}
                 <tr
                   onclick={() => (activeTrackId = track.id)}
-                  class={`cursor-pointer ${
+                  class={`h-9 cursor-pointer ${
                     activeTrackId === track.id
                       ? 'bg-amber-500/10 dark:bg-amber-500/15'
                       : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
                   }`}
                 >
-                  <td class="px-2.5 py-2" onclick={(e) => e.stopPropagation()}>
+                  <td class="px-2 py-0" onclick={(e) => e.stopPropagation()}>
                     <input
                       type="checkbox"
                       aria-label={`Select ${trackDisplayTitle(track)}`}
@@ -1112,40 +1113,36 @@
                       class="accent-amber-600"
                     />
                   </td>
-                  <td class="max-w-56 px-3 py-2">
-                    <div class="flex items-center gap-2.5">
-                      {#if track.artworkDataUrl}
-                        <img
-                          src={track.artworkDataUrl}
-                          alt=""
-                          class="h-8 w-8 shrink-0 rounded object-cover ring-1 ring-neutral-200 dark:ring-neutral-700"
-                        />
-                      {:else}
-                        <div
-                          aria-hidden="true"
-                          class="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-neutral-100 text-neutral-400 ring-1 ring-neutral-200/80 dark:bg-neutral-800 dark:text-neutral-500 dark:ring-neutral-700/80"
-                        >
-                          <MusicNote size={14} aria-hidden="true" />
-                        </div>
-                      {/if}
-                      <div class="min-w-0">
-                        <div class="truncate font-medium text-neutral-900 dark:text-neutral-100">
-                          {trackDisplayTitle(track)}
-                        </div>
-                        <div class="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-                          {track.folderPath.split('/').filter(Boolean).pop() ?? ''}/{track.filename}
-                        </div>
+                  <td class="w-9 p-0">
+                    {#if track.artworkDataUrl}
+                      <img src={track.artworkDataUrl} alt="" class="block h-9 w-9 object-cover" />
+                    {:else}
+                      <div
+                        aria-hidden="true"
+                        class="flex h-9 w-9 items-center justify-center bg-neutral-100 text-neutral-400 dark:bg-neutral-800 dark:text-neutral-500"
+                      >
+                        <MusicNote size={14} aria-hidden="true" />
                       </div>
+                    {/if}
+                  </td>
+                  <td class="max-w-56 px-2.5 py-0.5 leading-tight">
+                    <div
+                      class="truncate text-[13px] font-medium text-neutral-900 dark:text-neutral-100"
+                    >
+                      {trackDisplayTitle(track)}
+                    </div>
+                    <div class="truncate text-[10px] text-neutral-500 dark:text-neutral-400">
+                      {track.folderPath.split('/').filter(Boolean).pop() ?? ''}/{track.filename}
                     </div>
                   </td>
                   {#if colArtist}
                     <td
-                      class="hidden max-w-36 truncate px-3 py-2 text-neutral-600 sm:table-cell dark:text-neutral-400"
+                      class="hidden max-w-36 truncate px-2.5 py-0.5 text-[13px] text-neutral-600 sm:table-cell dark:text-neutral-400"
                     >
                       {track.artist ?? '—'}
                     </td>
                   {/if}
-                  <td class="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">
+                  <td class="px-2.5 py-0.5 text-xs text-neutral-500 dark:text-neutral-400">
                     {track.format}
                     {#if track.extensionMismatch}
                       <span
@@ -1157,37 +1154,37 @@
                     {/if}
                   </td>
                   {#if colCodec}
-                    <td class="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">
+                    <td class="px-2.5 py-0.5 text-xs text-neutral-500 dark:text-neutral-400">
                       {track.codec ?? 'Unknown'}
                     </td>
                   {/if}
                   {#if colSampleRate}
                     <td
-                      class="px-3 py-2 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
+                      class="px-2.5 py-0.5 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
                     >
                       {formatSampleRate(track.sampleRateHz)}
                     </td>
                   {/if}
                   {#if colBitrate}
                     <td
-                      class="px-3 py-2 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
+                      class="px-2.5 py-0.5 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
                     >
                       {formatBitrate(track.bitrateKbps, track.bitrateKind)}
                     </td>
                   {/if}
                   <td
-                    class="px-3 py-2 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
+                    class="px-2.5 py-0.5 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
                   >
                     {formatDuration(track.durationSecs)}
                   </td>
                   {#if colSize}
                     <td
-                      class="px-3 py-2 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
+                      class="px-2.5 py-0.5 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
                     >
                       {formatBytes(track.fileSize)}
                     </td>
                   {/if}
-                  <td class="max-w-44 px-3 py-2 text-xs">
+                  <td class="px-2.5 py-0.5 text-xs">
                     {#if track.originalGenres.length === 0}
                       <span class="text-neutral-400">Empty</span>
                     {:else}
@@ -1218,10 +1215,10 @@
                       </span>
                     {/if}
                   </td>
-                  <td class="px-3 py-2 text-xs font-medium {res.tone}">
+                  <td class="px-2.5 py-0.5 text-xs font-medium {res.tone}">
                     {res.text}
                   </td>
-                  <td class="px-3 py-2 text-xs" onclick={(e) => e.stopPropagation()}>
+                  <td class="px-2.5 py-0.5 text-xs" onclick={(e) => e.stopPropagation()}>
                     {#if track.availability.status === 'available'}
                       {#if track.id3Locked}
                         <button
