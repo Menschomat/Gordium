@@ -13,23 +13,36 @@ Read this at task start, after a context reset and before handoff. If a nested i
 
 Paths relative to `.agents/skills/`, each ending in `/SKILL.md`:
 
-| Task | Read |
-|---|---|
-| Initial scaffold and toolchain | tauri-bootstrap |
-| Svelte, TypeScript, CSS, accessibility | svelte-ui |
-| Rust logic, state, native integration | rust-native |
-| Commands, events, serialization | tauri-ipc |
+| Task                                                      | Read             |
+| --------------------------------------------------------- | ---------------- |
+| Initial scaffold and toolchain                            | tauri-bootstrap  |
+| Svelte, TypeScript, CSS, accessibility                    | svelte-ui        |
+| Rust logic, state, native integration                     | rust-native      |
+| Commands, events, serialization                           | tauri-ipc        |
 | Permissions, credentials, configuration, dependencies, CI | desktop-security |
-| Behavior changes, bug fixes, checks | test-verify |
-| Planning, commits, workflows, documentation | repo-workflow |
-| Before completion or when reviewing a diff | change-review |
+| Behavior changes, bug fixes, checks                       | test-verify      |
+| Planning, commits, workflows, documentation               | repo-workflow    |
+| Before completion or when reviewing a diff                | change-review    |
+
+## Commands and paths
+
+- Install dependencies: `pnpm install`
+- Frontend dev server (no native IPC): `pnpm dev`
+- Desktop dev app (real IPC): `pnpm tauri dev`
+- Full verification: `pnpm verify`
+- Native production build (no bundle): `pnpm tauri build --no-bundle`
+- Frontend features: `src/lib/features/<feature>/` (`api/`, `components/`, colocated `*.test.ts`)
+- Rust commands: `src-tauri/src/commands/` (registered in `src-tauri/src/lib.rs`)
+- Config and security: `src-tauri/tauri.conf.json`, `src-tauri/capabilities/default.json`, `eslint.config.js`
+- Toolchains: `.node-version`, `package.json` (`packageManager`), `rust-toolchain.toml`
+- CI and updates: `.github/workflows/ci.yml`, `.github/dependabot.yml`
 
 ## Invariants
 
 - Tauri 2, stable Rust, Svelte with runes, strict TypeScript, Vite, Tailwind CSS, pnpm. No SvelteKit, extra state library or router by default. Keep the app usable offline.
 - Prefer the simplest coherent change. Use descriptive English names and focused functions. Comment non-obvious decisions. Avoid dead code, speculative abstractions, unrelated refactors and dependencies without a concrete need.
 - Organize by feature. UI calls typed feature APIs, never raw Tauri IPC. Rust validates input and owns privileged operations. Use least privilege. Never embed secrets in client code, binaries or logs.
-- Add meaningful tests. Do not silence safeguards to pass checks. Use `pnpm verify` once configured; desktop smoke testing is separate.
+- Add meaningful tests. Do not silence safeguards to pass checks. Use `pnpm verify` for routine verification; desktop smoke testing is separate.
 - When authorized, create small logical Conventional Commits, reviewing staged diffs. No pushes, tags, history rewriting, destructive Git operations, global changes or remote publication without explicit approval.
 
 ## Maintain and finish
