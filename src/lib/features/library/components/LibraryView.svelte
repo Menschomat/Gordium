@@ -1,4 +1,10 @@
 <script lang="ts">
+  import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
+  import Columns from 'phosphor-svelte/lib/Columns';
+  import FolderOpen from 'phosphor-svelte/lib/FolderOpen';
+  import FolderSimplePlus from 'phosphor-svelte/lib/FolderSimplePlus';
+  import Info from 'phosphor-svelte/lib/Info';
+  import SidebarSimple from 'phosphor-svelte/lib/SidebarSimple';
   import { SvelteSet } from 'svelte/reactivity';
   import {
     formatBitrate,
@@ -376,9 +382,10 @@
       type="button"
       onclick={() => (showSidebar = !showSidebar)}
       aria-label="Toggle library sidebar"
-      class="hidden rounded-lg border border-neutral-300 px-2 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 lg:inline-flex dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+      title={showSidebar ? 'Hide folder tree' : 'Show folder tree'}
+      class="hidden h-8 w-8 items-center justify-center rounded-lg border border-neutral-300 text-neutral-700 hover:bg-neutral-100 lg:inline-flex dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
     >
-      {showSidebar ? 'Hide tree' : 'Show tree'}
+      <SidebarSimple size={16} weight={showSidebar ? 'fill' : 'regular'} aria-hidden="true" />
     </button>
 
     <button
@@ -451,18 +458,23 @@
       <button
         type="button"
         disabled={isBusy}
+        aria-label={`Folders (${snapshot.roots.length})`}
+        title="Manage imported folders"
         onclick={() => (showFolderManager = true)}
-        class="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+        class="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
       >
-        Folders ({snapshot.roots.length})
+        <FolderOpen size={15} aria-hidden="true" />
+        <span class="tabular-nums">{snapshot.roots.length}</span>
       </button>
       <button
         type="button"
         disabled={isBusy}
+        aria-label="Import path"
+        title="Import folder by path"
         onclick={() => (showPathInput = !showPathInput)}
-        class="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-300 text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
       >
-        Import path
+        <FolderSimplePlus size={16} aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -476,10 +488,12 @@
         <button
           type="button"
           disabled={isBusy}
+          aria-label="Rescan"
+          title="Rescan all imported folders"
           onclick={onRescan}
-          class="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+          class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-300 text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
         >
-          Rescan
+          <ArrowsClockwise size={16} aria-hidden="true" />
         </button>
       {/if}
     </div>
@@ -781,10 +795,12 @@
           <div class="relative">
             <button
               type="button"
+              aria-label="Columns"
+              title="Configure visible columns"
               onclick={() => (showColumnMenu = !showColumnMenu)}
-              class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
+              class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
             >
-              Columns
+              <Columns size={16} aria-hidden="true" />
             </button>
             {#if showColumnMenu}
               <div
@@ -816,10 +832,12 @@
 
           <button
             type="button"
+            aria-label={showInspector ? 'Hide inspector' : 'Inspector'}
+            title={showInspector ? 'Hide track inspector' : 'Show track inspector'}
             onclick={() => (showInspector = !showInspector)}
-            class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
           >
-            {showInspector ? 'Hide inspector' : 'Inspector'}
+            <Info size={16} weight={showInspector ? 'fill' : 'regular'} aria-hidden="true" />
           </button>
         </div>
 

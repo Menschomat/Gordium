@@ -1,4 +1,7 @@
 <script lang="ts">
+  import ArrowCounterClockwise from 'phosphor-svelte/lib/ArrowCounterClockwise';
+  import PushPin from 'phosphor-svelte/lib/PushPin';
+  import Trash from 'phosphor-svelte/lib/Trash';
   import { SvelteMap } from 'svelte/reactivity';
   import {
     formatDuration,
@@ -630,10 +633,12 @@
           </button>
           <button
             type="button"
+            aria-label="Pins"
+            title="Edit pinned genre buttons"
             onclick={() => (isPinEditorOpen = !isPinEditorOpen)}
-            class="rounded-lg border border-neutral-300 px-3 py-2 text-neutral-600 dark:border-neutral-700 dark:text-neutral-300"
+            class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-300 text-neutral-600 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
           >
-            Pins
+            <PushPin size={15} aria-hidden="true" />
           </button>
         </div>
 
@@ -641,20 +646,24 @@
           <button
             type="button"
             disabled={actionLock || isBusy}
+            aria-label="Move to Trash"
+            title="Move this song to the OS Trash"
             onclick={() => {
               if (currentTrack) pendingTrashTrack = currentTrack;
             }}
-            class="rounded-lg border border-red-300 px-3 py-2 text-red-700 hover:bg-red-50 disabled:opacity-40 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/40"
+            class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-300 text-red-700 hover:bg-red-50 disabled:opacity-40 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/40"
           >
-            Move to Trash
+            <Trash size={15} aria-hidden="true" />
           </button>
           <button
             type="button"
             disabled={!snapshot.undoLabel || actionLock || isBusy}
+            aria-label="Undo"
+            title={snapshot.undoLabel ? `Undo: ${snapshot.undoLabel}` : 'Nothing to undo'}
             onclick={() => void handleUndoClick()}
-            class="rounded-lg border border-neutral-300 px-3 py-2 disabled:opacity-40 dark:border-neutral-700"
+            class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-300 text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
           >
-            Undo
+            <ArrowCounterClockwise size={15} aria-hidden="true" />
           </button>
           <button
             type="button"

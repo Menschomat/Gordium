@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
+  import X from 'phosphor-svelte/lib/X';
   import {
     formatBitrate,
     formatBytes,
@@ -61,9 +63,10 @@
       type="button"
       onclick={onClose}
       aria-label="Hide inspector"
-      class="rounded px-1.5 py-0.5 text-[11px] text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+      title="Hide inspector"
+      class="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
     >
-      Hide
+      <X size={14} aria-hidden="true" />
     </button>
   </div>
 
@@ -207,10 +210,12 @@
           <button
             type="button"
             disabled={isBusy}
+            aria-label="Refresh"
+            title="Refresh stream metadata and tags"
             onclick={() => onRetryTrack(track.id)}
-            class="text-[11px] text-neutral-500 underline hover:text-neutral-900 disabled:opacity-40 dark:hover:text-neutral-100"
+            class="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 disabled:opacity-40 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
           >
-            Refresh
+            <ArrowsClockwise size={14} aria-hidden="true" />
           </button>
         </div>
         <dl class="grid grid-cols-[90px_1fr] gap-y-1.5 tabular-nums">

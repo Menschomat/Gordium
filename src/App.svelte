@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import ArrowCounterClockwise from 'phosphor-svelte/lib/ArrowCounterClockwise';
+  import X from 'phosphor-svelte/lib/X';
   import {
     applyResolution,
     assignTrackGenre,
@@ -423,11 +425,12 @@
       <button
         type="button"
         disabled={!snapshot.undoLabel || isBusy}
+        aria-label="Undo"
         title={snapshot.undoLabel ? `Undo: ${snapshot.undoLabel}` : 'Nothing to undo'}
         onclick={() => void handleUndo()}
-        class="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-300 text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
       >
-        Undo
+        <ArrowCounterClockwise size={16} aria-hidden="true" />
       </button>
     </div>
   </header>
@@ -438,7 +441,15 @@
       class="flex items-center justify-between gap-3 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-800 dark:text-red-200"
     >
       <span>{errorMessage}</span>
-      <button type="button" onclick={() => (errorMessage = '')} class="underline">Dismiss</button>
+      <button
+        type="button"
+        aria-label="Dismiss"
+        title="Dismiss"
+        onclick={() => (errorMessage = '')}
+        class="rounded p-0.5 hover:bg-red-500/15"
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
     </div>
   {:else if statusMessage}
     <div
@@ -447,7 +458,15 @@
       class="flex items-center justify-between gap-3 border-b border-emerald-500/25 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-800 dark:text-emerald-200"
     >
       <span>{statusMessage}</span>
-      <button type="button" onclick={() => (statusMessage = '')} class="underline">Dismiss</button>
+      <button
+        type="button"
+        aria-label="Dismiss"
+        title="Dismiss"
+        onclick={() => (statusMessage = '')}
+        class="rounded p-0.5 hover:bg-emerald-500/15"
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
     </div>
   {/if}
 

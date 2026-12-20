@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import X from 'phosphor-svelte/lib/X';
   import {
     formatBytes,
     type ConversionPreview,
@@ -89,9 +90,10 @@
         disabled={isConverting}
         onclick={onClose}
         aria-label="Close"
-        class="rounded-md px-2 py-1 text-xs text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 disabled:opacity-40 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+        title="Close"
+        class="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 disabled:opacity-40 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
       >
-        Close
+        <X size={16} aria-hidden="true" />
       </button>
     </div>
 
