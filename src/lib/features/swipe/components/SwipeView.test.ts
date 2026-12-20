@@ -117,6 +117,7 @@ describe('SwipeView', () => {
       onModeChange: vi.fn(),
       onAssignTrack: vi.fn().mockResolvedValue(true),
       onDeferTrack: vi.fn().mockResolvedValue(true),
+      onTrashTrack: vi.fn().mockResolvedValue(true),
       onUndo: vi.fn().mockResolvedValue(undefined),
       onSetPinnedGenres: vi.fn().mockResolvedValue(undefined),
       onCreateGenre,
@@ -142,6 +143,7 @@ describe('SwipeView', () => {
       onModeChange: vi.fn(),
       onAssignTrack,
       onDeferTrack,
+      onTrashTrack: vi.fn().mockResolvedValue(true),
       onUndo: vi.fn().mockResolvedValue(undefined),
       onSetPinnedGenres: vi.fn().mockResolvedValue(undefined),
       onCreateGenre: vi.fn().mockResolvedValue(undefined),
@@ -182,6 +184,7 @@ describe('SwipeView', () => {
       onModeChange: vi.fn(),
       onAssignTrack,
       onDeferTrack: vi.fn().mockResolvedValue(true),
+      onTrashTrack: vi.fn().mockResolvedValue(true),
       onUndo: vi.fn().mockResolvedValue(undefined),
       onSetPinnedGenres: vi.fn().mockResolvedValue(undefined),
       onCreateGenre: vi.fn().mockResolvedValue(undefined),
@@ -192,5 +195,44 @@ describe('SwipeView', () => {
     await user.click(screen.getByRole('button', { name: /Afro House/i }));
     expect(onAssignTrack).toHaveBeenCalledWith('t-a', 'g-afro');
     expect(screen.getByText('Track A')).toBeInTheDocument();
+  });
+
+  it('requires warning confirmation before moving a track to Trash', async () => {
+    const user = userEvent.setup();
+    const onTrashTrack = vi.fn().mockResolvedValue(true);
+
+    render(SwipeView, {
+      snapshot: makeSwipeSnapshot(),
+      mode: 'fresh',
+      isBusy: false,
+      onModeChange: vi.fn(),
+      onAssignTrack: vi.fn().mockResolvedValue(true),
+      onDeferTrack: vi.fn().mockResolvedValue(true),
+      onTrashTrack,
+      onUndo: vi.fn().mockResolvedValue(undefined),
+      onSetPinnedGenres: vi.fn().mockResolvedValue(undefined),
+      onCreateGenre: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn().mockResolvedValue(undefined),
+      onReturnToLibrary: vi.fn(),
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Move to Trash' }));
+    expect(screen.getByRole('dialog', { name: 'Move song to Trash?' })).toBeInTheDocument();
+    expect(screen.getByText('/music/a.wav')).toBeInTheDocument();
+
+    // Cancel keeps the track.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onTrashTrack).not.toHaveBeenCalled();
+
+    // Confirm moves to Trash and advances.
+    await user.click(screen.getByRole('button', { name: 'Move to Trash' }));
+    const dialogButtons = screen.getAllByRole('button', { name: 'Move to Trash' });
+    const confirmBtn = dialogButtons[dialogButtons.length - 1];
+    expect(confirmBtn).toBeDefined();
+    if (confirmBtn) {
+      await user.click(confirmBtn);
+    }
+    expect(onTrashTrack).toHaveBeenCalledWith('t-a');
+    expect(await screen.findByText('Track B')).toBeInTheDocument();
   });
 });

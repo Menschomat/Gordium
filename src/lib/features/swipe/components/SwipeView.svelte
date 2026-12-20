@@ -21,6 +21,7 @@
     onModeChange: (mode: SwipeMode) => void;
     onAssignTrack: (trackId: string, genreId: string) => Promise<boolean>;
     onDeferTrack: (trackId: string) => Promise<boolean>;
+    onTrashTrack: (trackId: string) => Promise<boolean>;
     onUndo: () => Promise<void>;
     onSetPinnedGenres: (genreIds: string[]) => Promise<void>;
     onCreateGenre: (name: string, parentId: string | null) => Promise<void>;
@@ -35,6 +36,7 @@
     onModeChange,
     onAssignTrack,
     onDeferTrack,
+    onTrashTrack,
     onUndo,
     onSetPinnedGenres,
     onCreateGenre,
@@ -54,6 +56,7 @@
   let isPickerOpen = $state(false);
   let pickerSearch = $state('');
   let isPinEditorOpen = $state(false);
+  let pendingTrashTrack = $state<ResolvedTrackView | null>(null);
   let quickGenreName = $state('');
   let showUnavailable = $state(false);
 
@@ -200,6 +203,24 @@
     }
   }
 
+  async function handleConfirmTrash() {
+    if (!pendingTrashTrack || actionLock || isBusy) return;
+    actionLock = true;
+    const targetTrack = pendingTrashTrack;
+    pendingTrashTrack = null;
+    try {
+      const ok = await onTrashTrack(targetTrack.id);
+      if (!ok) return;
+      queueIds = queueIds.filter((id) => id !== targetTrack.id);
+      sessionHistory = sessionHistory.filter((entry) => entry.trackId !== targetTrack.id);
+      sessionTotal = Math.max(0, sessionTotal - 1);
+      lastActionFeedback = `Moved "${trackDisplayTitle(targetTrack)}" to Trash`;
+      dragOffsetX = 0;
+    } finally {
+      actionLock = false;
+    }
+  }
+
   async function handleUndoClick() {
     if (actionLock || isBusy) return;
     actionLock = true;
@@ -280,7 +301,9 @@
       (target instanceof HTMLElement && target.isContentEditable);
 
     if (event.key === 'Escape') {
-      if (isPickerOpen) {
+      if (pendingTrashTrack) {
+        pendingTrashTrack = null;
+      } else if (isPickerOpen) {
         isPickerOpen = false;
         pickerSearch = '';
       } else if (isPinEditorOpen) {
@@ -291,7 +314,7 @@
       return;
     }
 
-    if (isEditing) return;
+    if (isEditing || pendingTrashTrack) return;
 
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
       event.preventDefault();
@@ -617,6 +640,16 @@
         <div class="flex items-center gap-2">
           <button
             type="button"
+            disabled={actionLock || isBusy}
+            onclick={() => {
+              if (currentTrack) pendingTrashTrack = currentTrack;
+            }}
+            class="rounded-lg border border-red-300 px-3 py-2 text-red-700 hover:bg-red-50 disabled:opacity-40 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/40"
+          >
+            Move to Trash
+          </button>
+          <button
+            type="button"
             disabled={!snapshot.undoLabel || actionLock || isBusy}
             onclick={() => void handleUndoClick()}
             class="rounded-lg border border-neutral-300 px-3 py-2 disabled:opacity-40 dark:border-neutral-700"
@@ -642,6 +675,58 @@
     </div>
   {/if}
 </div>
+
+{#if pendingTrashTrack}
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="trash-confirm-title"
+  >
+    <div
+      class="w-full max-w-md rounded-xl border border-neutral-200 bg-white p-5 shadow-xl dark:border-neutral-800 dark:bg-neutral-900"
+    >
+      <h3
+        id="trash-confirm-title"
+        class="text-base font-semibold text-neutral-900 dark:text-neutral-100"
+      >
+        Move song to Trash?
+      </h3>
+      <p class="mt-2 text-sm font-medium text-neutral-900 dark:text-neutral-100">
+        {trackDisplayTitle(pendingTrashTrack)}
+      </p>
+      <p
+        class="mt-1 rounded-md bg-neutral-100 px-2.5 py-1.5 font-mono text-[11px] break-all text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+      >
+        {pendingTrashTrack.canonicalPath}
+      </p>
+      <p
+        role="alert"
+        class="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-800 dark:text-red-200"
+      >
+        This moves the original audio file to your OS Trash and removes it from Gordium. You can
+        recover it from Trash, but Gordium's Undo button cannot restore trashed files.
+      </p>
+      <div class="mt-4 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onclick={() => (pendingTrashTrack = null)}
+          class="rounded-lg border border-neutral-300 px-3.5 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={actionLock || isBusy}
+          onclick={() => void handleConfirmTrash()}
+          class="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-500 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none disabled:opacity-50"
+        >
+          Move to Trash
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
 
 {#if isPinEditorOpen}
   <div

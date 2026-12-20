@@ -23,6 +23,17 @@ pub fn defer_track(
 }
 
 #[tauri::command]
+pub async fn trash_track(
+    track_id: String,
+    store: State<'_, Arc<LibraryStore>>,
+) -> Result<(String, WorkspaceSnapshot), String> {
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.trash_track(&track_id))
+        .await
+        .map_err(|e| format!("Move to Trash task failed: {e}"))?
+}
+
+#[tauri::command]
 pub fn set_pinned_genres(
     genre_ids: Vec<String>,
     store: State<'_, Arc<LibraryStore>>,

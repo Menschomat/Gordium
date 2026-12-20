@@ -497,3 +497,11 @@ fn acceptance_1b5_remove_root_preserves_overlapping_tracks_and_undoes() {
     assert_eq!(after_both.counts.total, 0);
     suite.assert_originals_unchanged();
 }
+
+#[test]
+fn trash_track_rejects_unknown_id() {
+    let suite = build_fixture_suite();
+    let store = LibraryStore::open(suite.state_path.clone()).unwrap();
+    assert!(store.trash_track("non-existent-id").is_err());
+    suite.assert_originals_unchanged();
+}

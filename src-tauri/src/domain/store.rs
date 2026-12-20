@@ -1544,6 +1544,48 @@ impl LibraryStore {
         Ok(Self::build_snapshot(&inner))
     }
 
+    /// Moves a single registered track's source file to the OS Trash and removes it from Gordium.
+    /// Does not push to the in-memory undo stack because OS Trash recovery happens in the OS.
+    pub fn trash_track(&self, track_id: &str) -> Result<(String, WorkspaceSnapshot), String> {
+        let (canonical_path, display_name) = {
+            let inner = self.lock()?;
+            let track = inner
+                .state
+                .tracks
+                .iter()
+                .find(|t| t.id == track_id)
+                .ok_or_else(|| "Track not found.".to_owned())?;
+            (
+                PathBuf::from(&track.canonical_path),
+                track
+                    .title
+                    .clone()
+                    .unwrap_or_else(|| track.filename.clone()),
+            )
+        };
+
+        if !canonical_path.exists() {
+            return Err(
+                "Audio file is missing or offline and cannot be moved to Trash.".to_owned(),
+            );
+        }
+
+        trash::delete(&canonical_path).map_err(|e| format!("Failed to move file to Trash: {e}"))?;
+
+        let mut inner = self.lock()?;
+        let before = inner.state.clone();
+        inner.state.tracks.retain(|t| t.id != track_id);
+        Self::commit(&mut inner, None, Vec::new(), before)?;
+
+        // Drop any cached waveform entries for the removed track.
+        let prefix = format!("{track_id}:");
+        if let Ok(mut cache) = self.waveform_cache.lock() {
+            cache.retain(|k, _| !k.starts_with(&prefix));
+        }
+
+        Ok((display_name, Self::build_snapshot(&inner)))
+    }
+
     pub fn set_pinned_genres(&self, genre_ids: Vec<String>) -> Result<WorkspaceSnapshot, String> {
         let mut inner = self.lock()?;
         let valid_ids: HashSet<&str> = inner.state.genres.iter().map(|g| g.id.as_str()).collect();

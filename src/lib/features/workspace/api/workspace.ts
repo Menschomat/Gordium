@@ -305,6 +305,10 @@ export function deferTrack(trackId: string): Promise<WorkspaceSnapshot> {
   return invoke<WorkspaceSnapshot>('defer_track', { trackId });
 }
 
+export function trashTrack(trackId: string): Promise<[string, WorkspaceSnapshot]> {
+  return invoke<[string, WorkspaceSnapshot]>('trash_track', { trackId });
+}
+
 export function setPinnedGenres(genreIds: string[]): Promise<WorkspaceSnapshot> {
   return invoke<WorkspaceSnapshot>('set_pinned_genres', { genreIds });
 }

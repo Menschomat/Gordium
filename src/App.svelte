@@ -23,6 +23,7 @@
     retryTrackAvailability,
     seedExampleGenres,
     setPinnedGenres,
+    trashTrack,
     undoLastAction,
     updateRule,
     type ImpactPreview,
@@ -261,6 +262,15 @@
     return true;
   }
 
+  async function handleTrashTrack(trackId: string): Promise<boolean> {
+    const res = await runAction(() => trashTrack(trackId));
+    if (!res) return false;
+    const [name, next] = res;
+    snapshot = next;
+    showStatus(`Moved "${name}" to Trash.`);
+    return true;
+  }
+
   async function handleSetPinnedGenres(genreIds: string[]) {
     const next = await runAction(() => setPinnedGenres(genreIds));
     if (next) {
@@ -463,6 +473,7 @@
         onModeChange={(next) => (swipeMode = next)}
         onAssignTrack={handleAssignTrack}
         onDeferTrack={handleDeferTrack}
+        onTrashTrack={handleTrashTrack}
         onUndo={handleUndo}
         onSetPinnedGenres={handleSetPinnedGenres}
         onCreateGenre={handleCreateGenre}

@@ -51,6 +51,7 @@ pub fn run() {
             commands::genres::delete_rule,
             commands::swipe::assign_track_genre,
             commands::swipe::defer_track,
+            commands::swipe::trash_track,
             commands::swipe::set_pinned_genres,
             commands::audio::get_track_waveform,
             commands::audio::get_audio_stream_url,
