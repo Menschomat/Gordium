@@ -8,6 +8,8 @@
   import Info from 'phosphor-svelte/lib/Info';
   import MusicNote from 'phosphor-svelte/lib/MusicNote';
   import SidebarSimple from 'phosphor-svelte/lib/SidebarSimple';
+  import Warning from 'phosphor-svelte/lib/Warning';
+  import WarningCircle from 'phosphor-svelte/lib/WarningCircle';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import {
     formatBitrate,
@@ -1149,12 +1151,15 @@
             <tbody class="divide-y divide-neutral-200/80 dark:divide-neutral-800/80">
               {#each filteredTracks as track (track.id)}
                 {@const res = resolutionLabel(track)}
+                {@const compat = compatibilityByTrackId.get(track.id)}
                 <tr
                   onclick={() => (activeTrackId = track.id)}
                   class={`h-9 cursor-pointer ${
                     activeTrackId === track.id
                       ? 'bg-amber-500/10 dark:bg-amber-500/15'
-                      : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
+                      : compat?.verdict === 'incompatible'
+                        ? 'bg-red-500/5 hover:bg-red-500/10 dark:bg-red-500/8 dark:hover:bg-red-500/14'
+                        : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
                   }`}
                 >
                   <td class="px-2 py-0" onclick={(e) => e.stopPropagation()}>
@@ -1196,15 +1201,40 @@
                     </td>
                   {/if}
                   <td class="px-2.5 py-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-                    {track.format}
-                    {#if track.extensionMismatch}
-                      <span
-                        class="ml-1 rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200"
-                        title={`Detected container: ${track.detectedContainer ?? 'unknown'}`}
-                      >
-                        !
-                      </span>
-                    {/if}
+                    <span class="inline-flex items-center gap-1">
+                      {track.format}
+                      {#if compat?.verdict === 'incompatible'}
+                        <span
+                          class="inline-flex text-red-600 dark:text-red-400"
+                          title={`Incompatible with ${activePlayerProfile?.name ?? 'player'}: ${compat.summary}`}
+                        >
+                          <WarningCircle
+                            size={14}
+                            weight="fill"
+                            aria-label={`Incompatible with ${activePlayerProfile?.name ?? 'player'}`}
+                          />
+                        </span>
+                      {:else if compat?.verdict === 'needs_review'}
+                        <span
+                          class="inline-flex text-amber-600 dark:text-amber-400"
+                          title={`Needs review on ${activePlayerProfile?.name ?? 'player'}: ${compat.summary}`}
+                        >
+                          <Warning
+                            size={13}
+                            weight="fill"
+                            aria-label={`Needs review on ${activePlayerProfile?.name ?? 'player'}`}
+                          />
+                        </span>
+                      {/if}
+                      {#if track.extensionMismatch}
+                        <span
+                          class="rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200"
+                          title={`Detected container: ${track.detectedContainer ?? 'unknown'}`}
+                        >
+                          !
+                        </span>
+                      {/if}
+                    </span>
                   </td>
                   {#if colCodec}
                     <td class="px-2.5 py-0.5 text-xs text-neutral-500 dark:text-neutral-400">
