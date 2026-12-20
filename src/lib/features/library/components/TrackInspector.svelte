@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
+  import MusicNote from 'phosphor-svelte/lib/MusicNote';
   import X from 'phosphor-svelte/lib/X';
   import {
     formatBitrate,
@@ -23,27 +24,36 @@
 
   let { track, genreById, isBusy, onConvertTrack, onRetryTrack, onClose }: Props = $props();
 
-  function effectiveGenreText(t: ResolvedTrackView): string {
+  function effectiveGenreText(t: ResolvedTrackView): { text: string; tone: string } {
     const res = t.resolution;
     if (res.kind === 'approved') {
       const g = genreById.get(res.genreId);
-      return g ? `${genreDisplayLabel(g)} (approved)` : 'Approved';
+      return {
+        text: g ? genreDisplayLabel(g) : 'Approved',
+        tone: 'text-emerald-700 dark:text-emerald-300',
+      };
     }
     if (res.kind === 'matched') {
       const g = genreById.get(res.genreId);
       const via = res.via === 'exact_tag' ? 'tag' : res.via === 'alias' ? 'alias' : 'broad mapping';
-      return g ? `${genreDisplayLabel(g)} (${via})` : via;
+      return {
+        text: g ? `${genreDisplayLabel(g)} (${via})` : via,
+        tone: 'text-emerald-700/90 dark:text-emerald-300/90',
+      };
     }
     if (res.kind === 'missing') {
-      return t.swipeDeferred ? 'Missing (Later)' : 'Missing (Fresh)';
+      return {
+        text: t.swipeDeferred ? 'Missing (Later)' : 'Missing (Fresh)',
+        tone: 'text-amber-700 dark:text-amber-300',
+      };
     }
     if (res.kind === 'conflict') {
-      return 'Conflict — review';
+      return { text: 'Conflict — review', tone: 'text-amber-700 dark:text-amber-300' };
     }
     if (res.kind === 'locked_format') {
-      return 'Locked — convert to AIFF';
+      return { text: 'Locked — convert to AIFF', tone: 'text-amber-700 dark:text-amber-300' };
     }
-    return 'Unrecognized — review';
+    return { text: 'Unrecognized — review', tone: 'text-amber-700 dark:text-amber-300' };
   }
 </script>
 
@@ -76,23 +86,23 @@
     </div>
   {:else}
     <div class="flex flex-col gap-4 p-3.5 text-xs">
-      <!-- Header / Artwork -->
-      <div class="flex items-start gap-3">
+      <!-- Full-width cover artwork -->
+      <div class="flex flex-col gap-2.5">
         {#if track.artworkDataUrl}
           <img
             src={track.artworkDataUrl}
             alt={`Cover art for ${trackDisplayTitle(track)}`}
-            class="h-12 w-12 shrink-0 rounded-md object-cover ring-1 ring-neutral-200 dark:ring-neutral-700"
+            class="aspect-square w-full rounded-lg object-cover ring-1 ring-neutral-200 dark:ring-neutral-700"
           />
         {:else}
           <div
             aria-hidden="true"
-            class="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-neutral-100 text-[10px] font-semibold text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400"
+            class="flex aspect-square w-full items-center justify-center rounded-lg bg-neutral-100 text-neutral-400 ring-1 ring-neutral-200 dark:bg-neutral-800 dark:text-neutral-500 dark:ring-neutral-700"
           >
-            {track.format}
+            <MusicNote size={40} weight="thin" aria-hidden="true" />
           </div>
         {/if}
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0">
           <div class="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">
             {trackDisplayTitle(track)}
           </div>
@@ -174,8 +184,8 @@
         <h3 class="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">Tags</h3>
         <dl class="grid grid-cols-[90px_1fr] gap-y-1.5">
           <dt class="text-neutral-500 dark:text-neutral-400">Effective</dt>
-          <dd class="font-medium text-neutral-900 dark:text-neutral-100">
-            {effectiveGenreText(track)}
+          <dd class={`font-medium ${effectiveGenreText(track).tone}`}>
+            {effectiveGenreText(track).text}
           </dd>
           <dt class="text-neutral-500 dark:text-neutral-400">Raw tag(s)</dt>
           <dd class="text-neutral-700 dark:text-neutral-300">

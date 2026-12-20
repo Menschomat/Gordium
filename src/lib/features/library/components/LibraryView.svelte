@@ -6,6 +6,7 @@
   import FolderOpen from 'phosphor-svelte/lib/FolderOpen';
   import FolderSimplePlus from 'phosphor-svelte/lib/FolderSimplePlus';
   import Info from 'phosphor-svelte/lib/Info';
+  import MusicNote from 'phosphor-svelte/lib/MusicNote';
   import SidebarSimple from 'phosphor-svelte/lib/SidebarSimple';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import {
@@ -270,7 +271,7 @@
     if (res.kind === 'approved') {
       const g = genreById.get(res.genreId);
       return {
-        text: g ? `${genreDisplayLabel(g)} (approved)` : 'Approved',
+        text: g ? genreDisplayLabel(g) : 'Approved',
         tone: 'text-emerald-700 dark:text-emerald-300',
       };
     }
@@ -1112,11 +1113,29 @@
                     />
                   </td>
                   <td class="max-w-56 px-3 py-2">
-                    <div class="truncate font-medium text-neutral-900 dark:text-neutral-100">
-                      {trackDisplayTitle(track)}
-                    </div>
-                    <div class="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-                      {track.folderPath.split('/').filter(Boolean).pop() ?? ''}/{track.filename}
+                    <div class="flex items-center gap-2.5">
+                      {#if track.artworkDataUrl}
+                        <img
+                          src={track.artworkDataUrl}
+                          alt=""
+                          class="h-8 w-8 shrink-0 rounded object-cover ring-1 ring-neutral-200 dark:ring-neutral-700"
+                        />
+                      {:else}
+                        <div
+                          aria-hidden="true"
+                          class="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-neutral-100 text-neutral-400 ring-1 ring-neutral-200/80 dark:bg-neutral-800 dark:text-neutral-500 dark:ring-neutral-700/80"
+                        >
+                          <MusicNote size={14} aria-hidden="true" />
+                        </div>
+                      {/if}
+                      <div class="min-w-0">
+                        <div class="truncate font-medium text-neutral-900 dark:text-neutral-100">
+                          {trackDisplayTitle(track)}
+                        </div>
+                        <div class="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+                          {track.folderPath.split('/').filter(Boolean).pop() ?? ''}/{track.filename}
+                        </div>
+                      </div>
                     </div>
                   </td>
                   {#if colArtist}
