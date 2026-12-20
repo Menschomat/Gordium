@@ -1,20 +1,409 @@
 <script lang="ts">
-  import GreetingForm from '$lib/features/greeting/components/GreetingForm.svelte';
+  import { onMount } from 'svelte';
+  import {
+    applyResolution,
+    createGenre,
+    deleteGenre,
+    deleteRule,
+    formatError,
+    getWorkspaceSnapshot,
+    importFolder,
+    mergeGenre,
+    moveGenre,
+    pickFolderDialog,
+    previewDeleteGenre,
+    previewMergeGenre,
+    previewResolution,
+    renameGenre,
+    rescanLibrary,
+    retryTrackAvailability,
+    seedExampleGenres,
+    undoLastAction,
+    updateRule,
+    type ImpactPreview,
+    type ResolutionRequest,
+    type RuleKind,
+    type WorkspaceSnapshot,
+  } from '$lib/features/workspace/api/workspace';
+  import {
+    emptySnapshot,
+    type AppTab,
+    type SwipeMode,
+  } from '$lib/features/workspace/state/helpers';
+  import LibraryView from '$lib/features/library/components/LibraryView.svelte';
+  import GenreManagerView from '$lib/features/genres/components/GenreManagerView.svelte';
+
+  let snapshot = $state<WorkspaceSnapshot>(emptySnapshot());
+  let activeTab = $state<AppTab>('library');
+  let isLoading = $state(true);
+  let isBusy = $state(false);
+  let errorMessage = $state('');
+  let statusMessage = $state('');
+
+  // Persisted filter/selection state across tab switches
+  let libraryRootId = $state('');
+  let libraryGenreId = $state('');
+  let libraryDirectOnly = $state(false);
+  let librarySearch = $state('');
+  let swipeMode = $state<SwipeMode>('fresh');
+
+  function showStatus(message: string) {
+    statusMessage = message;
+    errorMessage = '';
+  }
+
+  function showError(err: unknown) {
+    errorMessage = formatError(err);
+    statusMessage = '';
+  }
+
+  async function runAction<T>(fn: () => Promise<T>): Promise<T | null> {
+    isBusy = true;
+    errorMessage = '';
+    try {
+      return await fn();
+    } catch (err: unknown) {
+      showError(err);
+      return null;
+    } finally {
+      isBusy = false;
+    }
+  }
+
+  onMount(async () => {
+    try {
+      snapshot = await getWorkspaceSnapshot();
+    } catch (err: unknown) {
+      showError(err);
+    } finally {
+      isLoading = false;
+    }
+  });
+
+  async function handleImportDialog() {
+    const selected = await runAction(() => pickFolderDialog());
+    if (!selected) return;
+    await handleImportPath(selected);
+  }
+
+  async function handleImportPath(path: string) {
+    const res = await runAction(() => importFolder(path));
+    if (!res) return;
+    const [summary, next] = res;
+    snapshot = next;
+    showStatus(
+      `Imported ${summary.added} new, ${summary.updated} updated, ${summary.duplicatesSkipped} already tracked${summary.unreadable > 0 ? `, ${summary.unreadable} unreadable` : ''}. Originals untouched.`,
+    );
+  }
+
+  async function handleRescan() {
+    const res = await runAction(() => rescanLibrary());
+    if (!res) return;
+    const [summary, next] = res;
+    snapshot = next;
+    showStatus(
+      `Rescan complete: ${summary.newlyAdded} added, ${summary.updated} updated, ${summary.markedOffline} offline, ${summary.tagsChanged} changed tag(s).`,
+    );
+  }
+
+  async function handleUndo() {
+    if (!snapshot.undoLabel || isBusy) return;
+    const res = await runAction(() => undoLastAction());
+    if (!res) return;
+    snapshot = res.snapshot;
+    const extra =
+      res.preservedGenreNames.length > 0
+        ? ` Preserved genre(s) in use: ${res.preservedGenreNames.join(', ')}.`
+        : '';
+    showStatus(`Undid: ${res.undoneLabel}.${extra}`);
+  }
+
+  async function handleSeedExamples() {
+    const next = await runAction(() => seedExampleGenres());
+    if (next) {
+      snapshot = next;
+      showStatus('Added example genres: House, Techno, Breaks.');
+    }
+  }
+
+  async function handleCreateGenre(name: string, parentId: string | null) {
+    const res = await runAction(() => createGenre(name, parentId));
+    if (res) {
+      snapshot = res[1];
+      showStatus(`Added genre "${res[0].name}".`);
+    }
+  }
+
+  async function handleRenameGenre(genreId: string, newName: string) {
+    const next = await runAction(() => renameGenre(genreId, newName));
+    if (next) {
+      snapshot = next;
+      showStatus(`Renamed genre to "${newName}".`);
+    }
+  }
+
+  async function handleMoveGenre(
+    genreId: string,
+    newParentId: string | null,
+    newIndex: number | null,
+  ) {
+    const next = await runAction(() => moveGenre(genreId, newParentId, newIndex));
+    if (next) {
+      snapshot = next;
+      showStatus('Moved genre.');
+    }
+  }
+
+  function handlePreviewMerge(sourceId: string, targetId: string): Promise<ImpactPreview | null> {
+    return runAction(() => previewMergeGenre(sourceId, targetId));
+  }
+
+  async function handleMergeGenre(sourceId: string, targetId: string) {
+    const next = await runAction(() => mergeGenre(sourceId, targetId));
+    if (next) {
+      snapshot = next;
+      showStatus('Merged genres.');
+    }
+  }
+
+  function handlePreviewDelete(
+    genreId: string,
+    reassignTo: string | null,
+  ): Promise<ImpactPreview | null> {
+    return runAction(() => previewDeleteGenre(genreId, reassignTo));
+  }
+
+  async function handleDeleteGenre(genreId: string, reassignTo: string | null) {
+    const next = await runAction(() => deleteGenre(genreId, reassignTo));
+    if (next) {
+      snapshot = next;
+      showStatus('Removed genre.');
+    }
+  }
+
+  function handlePreviewResolution(req: ResolutionRequest): Promise<ImpactPreview | null> {
+    return runAction(() => previewResolution(req));
+  }
+
+  async function handleApplyResolution(req: ResolutionRequest) {
+    const next = await runAction(() => applyResolution(req));
+    if (next) {
+      snapshot = next;
+      showStatus('Applied resolution.');
+    }
+  }
+
+  async function handleUpdateRule(
+    ruleId: string,
+    sourceValue: string,
+    targetGenreId: string,
+    kind: RuleKind,
+  ) {
+    const next = await runAction(() => updateRule(ruleId, sourceValue, targetGenreId, kind));
+    if (next) {
+      snapshot = next;
+      showStatus('Updated rule.');
+    }
+  }
+
+  async function handleDeleteRule(ruleId: string) {
+    const next = await runAction(() => deleteRule(ruleId));
+    if (next) {
+      snapshot = next;
+      showStatus('Removed rule.');
+    }
+  }
+
+  async function handleRetryTrack(trackId: string) {
+    const next = await runAction(() => retryTrackAvailability(trackId));
+    if (next) {
+      snapshot = next;
+    }
+  }
+
+  function handleInspectGenre(genreId: string) {
+    libraryGenreId = genreId;
+    activeTab = 'library';
+  }
+
+  function handleGoToSwipe(mode: SwipeMode = 'fresh') {
+    swipeMode = mode;
+    activeTab = 'swipe';
+  }
+
+  function handleGlobalKeydown(event: KeyboardEvent) {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+      const target = event.target;
+      const isTextInput =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLElement && target.isContentEditable);
+      if (isTextInput) return;
+      if (snapshot.undoLabel) {
+        event.preventDefault();
+        void handleUndo();
+      }
+    }
+  }
 </script>
 
-<main
-  class="flex min-h-dvh items-center justify-center bg-neutral-50 p-6 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100"
->
-  <section
-    class="w-full max-w-md space-y-6 rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm sm:p-8 dark:border-neutral-800 dark:bg-neutral-900"
-  >
-    <header class="space-y-1.5">
-      <h1 class="text-2xl font-semibold tracking-tight">Gordium</h1>
-      <p class="text-sm text-balance text-neutral-600 dark:text-neutral-400">
-        Enter a name for a validated offline greeting.
-      </p>
-    </header>
+<svelte:window onkeydown={handleGlobalKeydown} />
 
-    <GreetingForm />
-  </section>
-</main>
+<div
+  class="flex h-dvh flex-col bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100"
+>
+  <header
+    class="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-white px-4 py-2.5 dark:border-neutral-800 dark:bg-neutral-900"
+  >
+    <div class="flex items-center gap-4">
+      <div class="flex items-center gap-2">
+        <span
+          aria-hidden="true"
+          class="inline-flex h-6 w-6 items-center justify-center rounded-md bg-amber-600/15 text-xs font-bold text-amber-700 dark:text-amber-300"
+        >
+          G
+        </span>
+        <h1 class="text-sm font-semibold tracking-tight">Gordium</h1>
+      </div>
+
+      <nav aria-label="Primary" class="flex items-center gap-1">
+        <button
+          type="button"
+          onclick={() => (activeTab = 'library')}
+          aria-current={activeTab === 'library' ? 'page' : undefined}
+          class={`rounded-lg px-3 py-1.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none ${
+            activeTab === 'library'
+              ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950'
+              : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100'
+          }`}
+        >
+          Library
+          <span class="ml-1 tabular-nums opacity-70">{snapshot.counts.total}</span>
+        </button>
+
+        <button
+          type="button"
+          onclick={() => (activeTab = 'genres')}
+          aria-current={activeTab === 'genres' ? 'page' : undefined}
+          class={`rounded-lg px-3 py-1.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none ${
+            activeTab === 'genres'
+              ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950'
+              : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100'
+          }`}
+        >
+          Genre Manager
+          {#if snapshot.reviewGroups.length > 0}
+            <span
+              class="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 tabular-nums dark:text-amber-200"
+            >
+              {snapshot.reviewGroups.length}
+            </span>
+          {/if}
+        </button>
+
+        <button
+          type="button"
+          onclick={() => (activeTab = 'swipe')}
+          aria-current={activeTab === 'swipe' ? 'page' : undefined}
+          class={`rounded-lg px-3 py-1.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none ${
+            activeTab === 'swipe'
+              ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950'
+              : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100'
+          }`}
+        >
+          Genre Swipe
+          {#if snapshot.counts.missingFresh > 0}
+            <span
+              class="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 tabular-nums dark:text-amber-200"
+            >
+              {snapshot.counts.missingFresh}
+            </span>
+          {/if}
+        </button>
+      </nav>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button
+        type="button"
+        disabled={!snapshot.undoLabel || isBusy}
+        title={snapshot.undoLabel ? `Undo: ${snapshot.undoLabel}` : 'Nothing to undo'}
+        onclick={() => void handleUndo()}
+        class="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+      >
+        Undo
+      </button>
+    </div>
+  </header>
+
+  {#if errorMessage}
+    <div
+      role="alert"
+      class="flex items-center justify-between gap-3 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-800 dark:text-red-200"
+    >
+      <span>{errorMessage}</span>
+      <button type="button" onclick={() => (errorMessage = '')} class="underline">Dismiss</button>
+    </div>
+  {:else if statusMessage}
+    <div
+      role="status"
+      aria-live="polite"
+      class="flex items-center justify-between gap-3 border-b border-emerald-500/25 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-800 dark:text-emerald-200"
+    >
+      <span>{statusMessage}</span>
+      <button type="button" onclick={() => (statusMessage = '')} class="underline">Dismiss</button>
+    </div>
+  {/if}
+
+  <main class="min-h-0 flex-1 p-4">
+    {#if isLoading}
+      <div class="flex h-full items-center justify-center text-sm text-neutral-500">
+        Loading library…
+      </div>
+    {:else if activeTab === 'library'}
+      <LibraryView
+        {snapshot}
+        selectedRootId={libraryRootId}
+        selectedGenreId={libraryGenreId}
+        directOnly={libraryDirectOnly}
+        searchQuery={librarySearch}
+        {isBusy}
+        onSelectRoot={(v) => (libraryRootId = v)}
+        onSelectGenre={(v) => (libraryGenreId = v)}
+        onToggleDirectOnly={(v) => (libraryDirectOnly = v)}
+        onSearchChange={(v) => (librarySearch = v)}
+        onImportDialog={() => void handleImportDialog()}
+        onImportPath={(p) => void handleImportPath(p)}
+        onRescan={() => void handleRescan()}
+        onRetryTrack={(id) => void handleRetryTrack(id)}
+        onGoToSwipe={handleGoToSwipe}
+        onGoToReview={() => (activeTab = 'genres')}
+      />
+    {:else if activeTab === 'genres'}
+      <GenreManagerView
+        {snapshot}
+        {isBusy}
+        onSeedExamples={() => void handleSeedExamples()}
+        onCreateGenre={handleCreateGenre}
+        onRenameGenre={handleRenameGenre}
+        onMoveGenre={handleMoveGenre}
+        onPreviewMerge={handlePreviewMerge}
+        onMergeGenre={handleMergeGenre}
+        onPreviewDelete={handlePreviewDelete}
+        onDeleteGenre={handleDeleteGenre}
+        onPreviewResolution={handlePreviewResolution}
+        onApplyResolution={handleApplyResolution}
+        onUpdateRule={handleUpdateRule}
+        onDeleteRule={handleDeleteRule}
+        onInspectGenreInLibrary={handleInspectGenre}
+        onGoToSwipe={() => handleGoToSwipe('fresh')}
+      />
+    {:else}
+      <div
+        class="flex h-full flex-col items-center justify-center text-center text-sm text-neutral-500"
+      >
+        <p>Genre Swipe ({swipeMode}) — completing Phase 1A checks before activating Phase 1B.</p>
+      </div>
+    {/if}
+  </main>
+</div>
