@@ -44,6 +44,7 @@ struct StoreInner {
 
 pub struct LibraryStore {
     inner: Mutex<StoreInner>,
+    waveform_cache: Mutex<HashMap<String, WaveformData>>,
 }
 
 impl LibraryStore {
@@ -65,6 +66,7 @@ impl LibraryStore {
                 undo_stack: Vec::new(),
                 state_path,
             }),
+            waveform_cache: Mutex::new(HashMap::new()),
         })
     }
 
@@ -176,11 +178,21 @@ impl LibraryStore {
         track_id: &str,
         buckets: usize,
     ) -> Result<WaveformData, String> {
+        let cache_key = format!("{track_id}:{buckets}");
+        if let Ok(cache) = self.waveform_cache.lock()
+            && let Some(cached) = cache.get(&cache_key)
+        {
+            return Ok(cached.clone());
+        }
         let path = self.get_track_path(track_id)?;
         if !path.exists() {
             return Err("Audio file is currently offline or missing.".to_owned());
         }
-        extract_waveform(&path, buckets)
+        let data = extract_waveform(&path, buckets)?;
+        if let Ok(mut cache) = self.waveform_cache.lock() {
+            cache.insert(cache_key, data.clone());
+        }
+        Ok(data)
     }
 
     pub fn import_root(

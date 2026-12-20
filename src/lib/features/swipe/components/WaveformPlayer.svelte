@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import {
     formatDuration,
     getAudioStreamUrl,
@@ -31,10 +32,11 @@
   }: Props = $props();
 
   let audioEl = $state<HTMLAudioElement | null>(null);
+  let currentStreamUrl: string | null = null;
   let waveform = $state<WaveformData | null>(null);
   let waveformUnavailable = $state(false);
   let isPlaying = $state(false);
-  let isLoadingAudio = $state(false);
+  let isLoadingWaveform = $state(false);
   let audioError = $state('');
   let currentTime = $state(0);
   let totalDuration = $state(0);
@@ -70,12 +72,37 @@
     onPlaybackStateChange?.(false);
   }
 
-  // Load real waveform & reset playback cleanly whenever trackId changes.
+  async function ensureStreamUrl(token: number, id: string): Promise<string | null> {
+    if (token !== activeToken) return null;
+    if (currentStreamUrl) return currentStreamUrl;
+    try {
+      const url = await getAudioStreamUrl(id);
+      if (token !== activeToken || !audioEl) return null;
+      currentStreamUrl = url;
+      audioEl.src = url;
+      audioEl.volume = volume;
+      audioEl.load();
+      return url;
+    } catch {
+      if (token !== activeToken) return null;
+      audioError = 'Audio stream could not be prepared. Click Retry or Skip to continue.';
+      return null;
+    }
+  }
+
+  // Load real waveform asynchronously & attach instant loopback HTTP Range stream.
   $effect(() => {
     const currentId = trackId;
+    const shouldAutoPlay = untrack(() => autoPlayRequested);
     const token = ++activeToken;
 
-    stopAudioInternal();
+    untrack(() => stopAudioInternal());
+    currentStreamUrl = null;
+    if (audioEl) {
+      audioEl.removeAttribute('src');
+      audioEl.load();
+    }
+
     waveform = null;
     waveformUnavailable = false;
     audioError = '';
@@ -84,14 +111,8 @@
     excerptStart = 0;
     sectionIndex = 0;
 
-    if (audioEl) {
-      audioEl.src = getAudioStreamUrl(currentId);
-      audioEl.volume = volume;
-      audioEl.load();
-    }
-
-    isLoadingAudio = true;
-    void getTrackWaveform(currentId, 120)
+    isLoadingWaveform = true;
+    void getTrackWaveform(currentId, 80)
       .then((data) => {
         if (token !== activeToken) return;
         waveform = data;
@@ -106,11 +127,14 @@
       })
       .finally(() => {
         if (token !== activeToken) return;
-        isLoadingAudio = false;
-        if (autoPlayRequested) {
-          void startExcerpt(token, false);
-        }
+        isLoadingWaveform = false;
       });
+
+    void ensureStreamUrl(token, currentId).then((url) => {
+      if (url && shouldAutoPlay && token === activeToken) {
+        void startExcerpt(token, true);
+      }
+    });
 
     return () => {
       if (token === activeToken) {
@@ -156,6 +180,9 @@
   async function startExcerpt(token: number, forceStart: boolean) {
     if (!audioEl || token !== activeToken) return;
     audioError = '';
+    const url = await ensureStreamUrl(token, trackId);
+    if (!url || token !== activeToken || !audioEl) return;
+
     const dur = effectiveDuration;
     if (forceStart || currentTime < excerptStart || currentTime >= excerptEnd - 0.1) {
       const start = computeExcerptStart(dur, sectionIndex);
@@ -203,10 +230,7 @@
 
   function retryLoad() {
     audioError = '';
-    if (audioEl) {
-      audioEl.src = getAudioStreamUrl(trackId);
-      audioEl.load();
-    }
+    currentStreamUrl = null;
     void startExcerpt(activeToken, true);
   }
 
@@ -235,6 +259,7 @@
   }
 
   function handleAudioError() {
+    if (!currentStreamUrl) return;
     isPlaying = false;
     onPlaybackStateChange?.(false);
     audioError = 'Audio file could not be decoded or played.';
@@ -247,7 +272,7 @@
     const targetTime = ratio * effectiveDuration;
     currentTime = targetTime;
     excerptStart = Math.max(0, Math.min(Math.max(0, effectiveDuration - EXCERPT_SECS), targetTime));
-    if (audioEl) {
+    if (audioEl && currentStreamUrl) {
       audioEl.currentTime = targetTime;
     }
   }
@@ -301,11 +326,11 @@
     onpointerup={handleScrubUp}
     onpointercancel={handleScrubUp}
     onkeydown={(e) => {
-      if (e.key === 'ArrowLeft' && audioEl) {
+      if (e.key === 'ArrowLeft' && audioEl && currentStreamUrl) {
         e.preventDefault();
         audioEl.currentTime = Math.max(0, currentTime - 5);
         currentTime = audioEl.currentTime;
-      } else if (e.key === 'ArrowRight' && audioEl) {
+      } else if (e.key === 'ArrowRight' && audioEl && currentStreamUrl) {
         e.preventDefault();
         audioEl.currentTime = Math.min(effectiveDuration, currentTime + 5);
         currentTime = audioEl.currentTime;
@@ -335,7 +360,7 @@
           ></div>
         </div>
         <p class="text-center text-[11px] text-neutral-500 dark:text-neutral-400">
-          {#if isLoadingAudio}
+          {#if isLoadingWaveform}
             Analyzing waveform…
           {:else if waveformUnavailable}
             Waveform unavailable — playback progress shown

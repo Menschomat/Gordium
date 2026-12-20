@@ -2,6 +2,7 @@ pub mod audio;
 pub mod model;
 pub mod resolution;
 pub mod store;
+pub mod stream_server;
 
 #[cfg(test)]
 pub mod test_fixtures;

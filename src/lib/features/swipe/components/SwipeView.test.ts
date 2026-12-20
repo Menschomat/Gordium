@@ -12,6 +12,7 @@ vi.mock('$lib/features/workspace/api/workspace', async () => {
   return {
     ...actual,
     getTrackWaveform: vi.fn().mockRejectedValue(new Error('waveform unavailable in jsdom')),
+    getAudioStreamUrl: vi.fn().mockRejectedValue(new Error('audio unavailable in jsdom')),
   };
 });
 

@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' gordium-audio: http://gordium-audio.localhost; font-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' http://127.0.0.1:*; font-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
     }
   },
   "bundle": {

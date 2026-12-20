@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use tauri::State;
 
 use crate::domain::model::{
@@ -6,22 +8,27 @@ use crate::domain::model::{
 use crate::domain::store::LibraryStore;
 
 #[tauri::command]
-pub fn get_workspace_snapshot(store: State<'_, LibraryStore>) -> Result<WorkspaceSnapshot, String> {
+pub fn get_workspace_snapshot(
+    store: State<'_, Arc<LibraryStore>>,
+) -> Result<WorkspaceSnapshot, String> {
     store.get_snapshot()
 }
 
 #[tauri::command]
-pub fn import_folder(
+pub async fn import_folder(
     path: String,
-    store: State<'_, LibraryStore>,
+    store: State<'_, Arc<LibraryStore>>,
 ) -> Result<(ImportSummary, WorkspaceSnapshot), String> {
-    store.import_root(&path)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.import_root(&path))
+        .await
+        .map_err(|e| format!("Import task failed: {e}"))?
 }
 
 #[tauri::command]
 pub fn preview_remove_root(
     root_id: String,
-    store: State<'_, LibraryStore>,
+    store: State<'_, Arc<LibraryStore>>,
 ) -> Result<ImpactPreview, String> {
     store.preview_remove_root(&root_id)
 }
@@ -29,27 +36,33 @@ pub fn preview_remove_root(
 #[tauri::command]
 pub fn remove_root(
     root_id: String,
-    store: State<'_, LibraryStore>,
+    store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
     store.remove_root(&root_id)
 }
 
 #[tauri::command]
-pub fn rescan_library(
-    store: State<'_, LibraryStore>,
+pub async fn rescan_library(
+    store: State<'_, Arc<LibraryStore>>,
 ) -> Result<(RescanSummary, WorkspaceSnapshot), String> {
-    store.rescan_all()
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.rescan_all())
+        .await
+        .map_err(|e| format!("Rescan task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn retry_track_availability(
+pub async fn retry_track_availability(
     track_id: String,
-    store: State<'_, LibraryStore>,
+    store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.retry_track_availability(&track_id)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.retry_track_availability(&track_id))
+        .await
+        .map_err(|e| format!("Retry task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn undo_last_action(store: State<'_, LibraryStore>) -> Result<UndoResult, String> {
+pub fn undo_last_action(store: State<'_, Arc<LibraryStore>>) -> Result<UndoResult, String> {
     store.undo()
 }

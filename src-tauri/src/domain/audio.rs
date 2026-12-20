@@ -9,7 +9,7 @@ use lofty::probe::Probe;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{CODEC_TYPE_NULL, DecoderOptions};
 use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::FormatOptions;
+use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
@@ -238,9 +238,11 @@ pub fn read_track_metadata(path: &Path) -> ProbedTrackInfo {
     }
 }
 
-/// Decodes real audio samples and computes normalized peak amplitudes across `buckets`.
+/// Computes a fast normalized waveform envelope by seeking to ~`buckets` evenly spaced
+/// timestamps and decoding a single packet at each position. Falls back to packet-skipping
+/// sequential scanning if seeking is unsupported.
 pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, String> {
-    let bucket_count = buckets.clamp(16, 400);
+    let bucket_count = buckets.clamp(16, 200);
     let file = File::open(path).map_err(|e| format!("Unable to open audio file: {e}"))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -266,63 +268,33 @@ pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, Str
 
     let track_id = track.id;
     let sample_rate = track.codec_params.sample_rate.unwrap_or(44_100).max(1);
-    let estimated_frames = track.codec_params.n_frames;
+    let n_frames = track.codec_params.n_frames;
+    let time_base = track.codec_params.time_base;
+    let duration_secs = match (n_frames, time_base) {
+        (Some(frames), Some(tb)) if frames > 0 => {
+            let t = tb.calc_time(frames);
+            t.seconds as f64 + t.frac
+        }
+        _ => 0.0,
+    };
+
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| format!("Unable to initialize audio decoder: {e}"))?;
 
-    let max_frames = (MAX_WAVEFORM_DECODE_SECS * sample_rate as f64) as usize;
-    let mut total_frames: usize = 0;
-
-    // Fast path when total frame count is known; fallback collects coarse peaks then resamples.
-    let mut raw_peaks: Vec<f32> = Vec::with_capacity(bucket_count.max(1024));
-    let mut direct_buckets: Vec<f32> = vec![0.0; bucket_count];
-    let use_direct = estimated_frames.is_some_and(|n| n > 0 && n as usize <= max_frames);
-    let known_frames = estimated_frames.unwrap_or(0).max(1) as usize;
-    let frames_per_bucket = (known_frames as f64 / bucket_count as f64).max(1.0);
-    let coarse_stride = (sample_rate as usize / 20).max(1);
-    let mut coarse_max: f32 = 0.0;
-    let mut coarse_count: usize = 0;
-
     let mut sample_buf: Option<SampleBuffer<f32>> = None;
 
-    loop {
-        if total_frames >= max_frames {
-            break;
-        }
-        let packet = match format.next_packet() {
-            Ok(packet) => packet,
-            Err(SymphoniaError::IoError(err))
-                if err.kind() == std::io::ErrorKind::UnexpectedEof =>
-            {
-                break;
-            }
-            Err(SymphoniaError::ResetRequired) => {
-                decoder.reset();
-                continue;
-            }
-            Err(err) => {
-                return Err(format!("Waveform decode error: {err}"));
-            }
-        };
-
-        if packet.track_id() != track_id {
-            continue;
-        }
-
-        let decoded = match decoder.decode(&packet) {
-            Ok(buf) => buf,
-            Err(SymphoniaError::DecodeError(_)) => continue,
-            Err(err) => return Err(format!("Waveform decode failed: {err}")),
-        };
-
+    let measure_packet_peak = |decoder: &mut Box<dyn symphonia::core::codecs::Decoder>,
+                               sample_buf: &mut Option<SampleBuffer<f32>>,
+                               packet: &symphonia::core::formats::Packet|
+     -> Option<f32> {
+        let decoded = decoder.decode(packet).ok()?;
         let spec = *decoded.spec();
         let channels = spec.channels.count().max(1);
         let frames = decoded.frames();
         if frames == 0 {
-            continue;
+            return None;
         }
-
         let buf = sample_buf
             .get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
         if buf.capacity() < frames * channels {
@@ -330,10 +302,11 @@ pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, Str
         }
         buf.copy_interleaved_ref(decoded);
         let samples = buf.samples();
-
-        for f in 0..frames {
+        let step = (frames / 8).max(1);
+        let mut peak = 0.0_f32;
+        let mut f = 0;
+        while f < frames {
             let base = f * channels;
-            let mut peak = 0.0_f32;
             for ch in 0..channels {
                 if let Some(s) = samples.get(base + ch) {
                     let abs = s.abs();
@@ -342,41 +315,100 @@ pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, Str
                     }
                 }
             }
-            if use_direct {
-                let idx = ((total_frames + f) as f64 / frames_per_bucket).floor() as usize;
-                let clamped = idx.min(bucket_count - 1);
-                if peak > direct_buckets[clamped] {
-                    direct_buckets[clamped] = peak;
-                }
-            } else {
-                if peak > coarse_max {
-                    coarse_max = peak;
-                }
-                coarse_count += 1;
-                if coarse_count >= coarse_stride {
-                    raw_peaks.push(coarse_max);
-                    coarse_max = 0.0;
-                    coarse_count = 0;
+            f += step;
+        }
+        Some(peak)
+    };
+
+    let mut peaks: Vec<f32> = Vec::with_capacity(bucket_count);
+
+    // Fast path: coarse seek to `bucket_count` timestamps and decode 1 packet each.
+    let can_seek = n_frames.is_some_and(|n| n > sample_rate as u64 / 4);
+    let mut seek_worked = false;
+    if can_seek {
+        let total_ts = n_frames.unwrap_or(0);
+        let mut hits = 0usize;
+        for i in 0..bucket_count {
+            let ts = ((i as u128 * total_ts as u128) / bucket_count as u128) as u64;
+            if format
+                .seek(SeekMode::Coarse, SeekTo::TimeStamp { ts, track_id })
+                .is_err()
+            {
+                break;
+            }
+            decoder.reset();
+            let mut found = None;
+            for _ in 0..4 {
+                match format.next_packet() {
+                    Ok(packet) if packet.track_id() == track_id => {
+                        if let Some(p) = measure_packet_peak(&mut decoder, &mut sample_buf, &packet)
+                        {
+                            found = Some(p);
+                            break;
+                        }
+                    }
+                    Ok(_) => continue,
+                    Err(SymphoniaError::ResetRequired) => {
+                        decoder.reset();
+                        continue;
+                    }
+                    Err(_) => break,
                 }
             }
+            if let Some(p) = found {
+                hits += 1;
+                peaks.push(p);
+            } else {
+                peaks.push(0.0);
+            }
         }
-        total_frames += frames;
+        if hits >= bucket_count / 3 {
+            seek_worked = true;
+        } else {
+            peaks.clear();
+        }
     }
 
-    if !use_direct && coarse_count > 0 {
-        raw_peaks.push(coarse_max);
-    }
+    // Fallback: packet-skipping sequential scan (decodes 1 in 16 packets).
+    let mut fallback_frames: usize = 0;
+    if !seek_worked {
+        let _ = format.seek(SeekMode::Coarse, SeekTo::TimeStamp { ts: 0, track_id });
+        decoder.reset();
+        let max_frames = (MAX_WAVEFORM_DECODE_SECS * sample_rate as f64) as usize;
+        let mut raw_peaks: Vec<f32> = Vec::with_capacity(bucket_count * 4);
+        let mut pkt_idx: usize = 0;
 
-    if total_frames == 0 {
-        return Err("Audio file contains no playable samples".to_owned());
-    }
+        while fallback_frames < max_frames {
+            let packet = match format.next_packet() {
+                Ok(packet) => packet,
+                Err(SymphoniaError::IoError(err))
+                    if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+                {
+                    break;
+                }
+                Err(SymphoniaError::ResetRequired) => {
+                    decoder.reset();
+                    continue;
+                }
+                Err(err) => return Err(format!("Waveform decode error: {err}")),
+            };
+            if packet.track_id() != track_id {
+                continue;
+            }
+            fallback_frames += packet.dur() as usize;
+            pkt_idx += 1;
+            if pkt_idx % 16 != 1 {
+                continue;
+            }
+            if let Some(p) = measure_packet_peak(&mut decoder, &mut sample_buf, &packet) {
+                raw_peaks.push(p);
+            }
+        }
 
-    let mut peaks = if use_direct {
-        direct_buckets
-    } else if raw_peaks.is_empty() {
-        return Err("Unable to compute waveform peaks".to_owned());
-    } else {
-        (0..bucket_count)
+        if raw_peaks.is_empty() {
+            return Err("Audio file contains no playable samples".to_owned());
+        }
+        peaks = (0..bucket_count)
             .map(|i| {
                 let start = i * raw_peaks.len() / bucket_count;
                 let end = ((i + 1) * raw_peaks.len() / bucket_count)
@@ -387,8 +419,8 @@ pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, Str
                     .copied()
                     .fold(0.0_f32, f32::max)
             })
-            .collect()
-    };
+            .collect();
+    }
 
     let global_max = peaks.iter().copied().fold(0.0_f32, f32::max);
     if global_max > 0.0 {
@@ -397,8 +429,14 @@ pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, Str
         }
     }
 
+    let final_duration = if duration_secs > 0.0 {
+        duration_secs
+    } else {
+        fallback_frames as f64 / sample_rate as f64
+    };
+
     Ok(WaveformData {
-        duration_secs: total_frames as f64 / sample_rate as f64,
+        duration_secs: final_duration,
         peaks,
     })
 }

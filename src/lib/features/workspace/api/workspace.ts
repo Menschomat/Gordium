@@ -162,12 +162,8 @@ export interface UndoResult {
   snapshot: WorkspaceSnapshot;
 }
 
-export function getAudioStreamUrl(trackId: string): string {
-  const encoded = encodeURIComponent(trackId);
-  if (typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)) {
-    return `http://gordium-audio.localhost/${encoded}`;
-  }
-  return `gordium-audio://localhost/${encoded}`;
+export function getAudioStreamUrl(trackId: string): Promise<string> {
+  return invoke<string>('get_audio_stream_url', { trackId });
 }
 
 export function formatError(err: unknown): string {
