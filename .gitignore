@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Test and coverage output
+coverage/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Signing materials and private keys
+*.key
+*.pem
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.mobileprovision
+
+# OS and editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
