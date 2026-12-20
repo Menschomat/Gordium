@@ -745,56 +745,6 @@
             </ul>
           </div>
 
-          {#if folderTreeRows.length > 0}
-            <div>
-              <h3
-                class="mb-1.5 text-[10px] font-semibold tracking-wider text-neutral-500 uppercase"
-              >
-                Folders
-              </h3>
-              <ul class="space-y-0.5">
-                {#each folderTreeRows as row (row.path)}
-                  <li class="flex items-center gap-0.5" style={`padding-left: ${row.depth * 12}px`}>
-                    {#if row.hasChildren}
-                      <button
-                        type="button"
-                        aria-label={collapsedFolders.has(row.path)
-                          ? `Expand ${row.label}`
-                          : `Collapse ${row.label}`}
-                        title={collapsedFolders.has(row.path) ? 'Expand folder' : 'Collapse folder'}
-                        onclick={() => toggleFolderCollapse(row.path)}
-                        class="inline-flex h-5 w-4 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
-                      >
-                        {#if collapsedFolders.has(row.path)}
-                          <CaretRight size={11} aria-hidden="true" />
-                        {:else}
-                          <CaretDown size={11} aria-hidden="true" />
-                        {/if}
-                      </button>
-                    {:else}
-                      <span class="inline-block w-4 shrink-0" aria-hidden="true"></span>
-                    {/if}
-                    <button
-                      type="button"
-                      onclick={() => {
-                        selectedFolderPath = selectedFolderPath === row.path ? '' : row.path;
-                        onSelectRoot('');
-                      }}
-                      class={`flex min-w-0 flex-1 items-center justify-between gap-1 rounded-md px-1.5 py-1 text-left ${
-                        selectedFolderPath === row.path
-                          ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950'
-                          : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
-                      }`}
-                    >
-                      <span class="truncate" title={row.path}>{row.label}</span>
-                      <span class="shrink-0 tabular-nums opacity-65">{row.count}</span>
-                    </button>
-                  </li>
-                {/each}
-              </ul>
-            </div>
-          {/if}
-
           {#if genreTreeRows.length > 0}
             <div>
               <h3
@@ -840,6 +790,56 @@
                       <span class="shrink-0 tabular-nums opacity-65">
                         {row.genre.inclusiveCount}
                       </span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+
+          {#if folderTreeRows.length > 0}
+            <div>
+              <h3
+                class="mb-1.5 text-[10px] font-semibold tracking-wider text-neutral-500 uppercase"
+              >
+                Folders
+              </h3>
+              <ul class="space-y-0.5">
+                {#each folderTreeRows as row (row.path)}
+                  <li class="flex items-center gap-0.5" style={`padding-left: ${row.depth * 12}px`}>
+                    {#if row.hasChildren}
+                      <button
+                        type="button"
+                        aria-label={collapsedFolders.has(row.path)
+                          ? `Expand ${row.label}`
+                          : `Collapse ${row.label}`}
+                        title={collapsedFolders.has(row.path) ? 'Expand folder' : 'Collapse folder'}
+                        onclick={() => toggleFolderCollapse(row.path)}
+                        class="inline-flex h-5 w-4 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+                      >
+                        {#if collapsedFolders.has(row.path)}
+                          <CaretRight size={11} aria-hidden="true" />
+                        {:else}
+                          <CaretDown size={11} aria-hidden="true" />
+                        {/if}
+                      </button>
+                    {:else}
+                      <span class="inline-block w-4 shrink-0" aria-hidden="true"></span>
+                    {/if}
+                    <button
+                      type="button"
+                      onclick={() => {
+                        selectedFolderPath = selectedFolderPath === row.path ? '' : row.path;
+                        onSelectRoot('');
+                      }}
+                      class={`flex min-w-0 flex-1 items-center justify-between gap-1 rounded-md px-1.5 py-1 text-left ${
+                        selectedFolderPath === row.path
+                          ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950'
+                          : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                      }`}
+                    >
+                      <span class="truncate" title={row.path}>{row.label}</span>
+                      <span class="shrink-0 tabular-nums opacity-65">{row.count}</span>
                     </button>
                   </li>
                 {/each}
