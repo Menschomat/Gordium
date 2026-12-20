@@ -1,0 +1,195 @@
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WorkspaceSnapshot } from '$lib/features/workspace/api/workspace';
+import { emptySnapshot } from '$lib/features/workspace/state/helpers';
+import SwipeView from './SwipeView.svelte';
+
+vi.mock('$lib/features/workspace/api/workspace', async () => {
+  const actual = await vi.importActual<typeof import('$lib/features/workspace/api/workspace')>(
+    '$lib/features/workspace/api/workspace',
+  );
+  return {
+    ...actual,
+    getTrackWaveform: vi.fn().mockRejectedValue(new Error('waveform unavailable in jsdom')),
+  };
+});
+
+function makeSwipeSnapshot(deferredB = false): WorkspaceSnapshot {
+  const base = emptySnapshot();
+  return {
+    ...base,
+    roots: [{ id: 'r-1', path: '/music', addedAtMs: 1 }],
+    genres: [
+      {
+        id: 'g-afro',
+        name: 'Afro House',
+        parentId: null,
+        sortOrder: 0,
+        fullPath: 'Afro House',
+        hasNameCollision: false,
+        directCount: 0,
+        inclusiveCount: 0,
+      },
+      {
+        id: 'g-house',
+        name: 'House',
+        parentId: null,
+        sortOrder: 1,
+        fullPath: 'House',
+        hasNameCollision: false,
+        directCount: 0,
+        inclusiveCount: 0,
+      },
+    ],
+    pinnedGenreIds: ['g-afro', 'g-house'],
+    tracks: [
+      {
+        id: 't-a',
+        canonicalPath: '/music/a.wav',
+        rootId: 'r-1',
+        filename: 'a.wav',
+        folderPath: '/music',
+        title: 'Track A',
+        artist: 'Artist A',
+        durationSecs: 45,
+        format: 'WAV',
+        artworkDataUrl: null,
+        originalGenres: [],
+        previousOriginalGenres: null,
+        sourceTagsChanged: false,
+        approvedGenreId: null,
+        swipeDeferred: false,
+        availability: { status: 'available' },
+        fileSize: 100,
+        resolution: { kind: 'missing' },
+      },
+      {
+        id: 't-b',
+        canonicalPath: '/music/b.aiff',
+        rootId: 'r-1',
+        filename: 'b.aiff',
+        folderPath: '/music',
+        title: 'Track B',
+        artist: 'Artist B',
+        durationSecs: 30,
+        format: 'AIFF',
+        artworkDataUrl: null,
+        originalGenres: [],
+        previousOriginalGenres: null,
+        sourceTagsChanged: false,
+        approvedGenreId: null,
+        swipeDeferred: deferredB,
+        availability: { status: 'available' },
+        fileSize: 100,
+        resolution: { kind: 'missing' },
+      },
+    ],
+    counts: {
+      total: 2,
+      assigned: 0,
+      missingFresh: deferredB ? 1 : 2,
+      missingLater: deferredB ? 1 : 0,
+      unrecognized: 0,
+      conflict: 0,
+      unavailable: 0,
+      offline: 0,
+      unreadable: 0,
+    },
+    undoLabel: 'Previous action',
+    undoCount: 1,
+  };
+}
+
+describe('SwipeView', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows empty taxonomy recovery when no genres exist', async () => {
+    const user = userEvent.setup();
+    const onCreateGenre = vi.fn().mockResolvedValue(undefined);
+    render(SwipeView, {
+      snapshot: emptySnapshot(),
+      mode: 'fresh',
+      isBusy: false,
+      onModeChange: vi.fn(),
+      onAssignTrack: vi.fn().mockResolvedValue(true),
+      onDeferTrack: vi.fn().mockResolvedValue(true),
+      onUndo: vi.fn().mockResolvedValue(undefined),
+      onSetPinnedGenres: vi.fn().mockResolvedValue(undefined),
+      onCreateGenre,
+      onRetryTrack: vi.fn().mockResolvedValue(undefined),
+      onReturnToLibrary: vi.fn(),
+    });
+
+    expect(screen.getByText('Add a genre first')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('First genre name'), 'House');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(onCreateGenre).toHaveBeenCalledWith('House', null);
+  });
+
+  it('assigns via digit key, defers via ArrowRight, and ignores digits while searching genres', async () => {
+    const user = userEvent.setup();
+    const onAssignTrack = vi.fn().mockResolvedValue(true);
+    const onDeferTrack = vi.fn().mockResolvedValue(true);
+
+    render(SwipeView, {
+      snapshot: makeSwipeSnapshot(),
+      mode: 'fresh',
+      isBusy: false,
+      onModeChange: vi.fn(),
+      onAssignTrack,
+      onDeferTrack,
+      onUndo: vi.fn().mockResolvedValue(undefined),
+      onSetPinnedGenres: vi.fn().mockResolvedValue(undefined),
+      onCreateGenre: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn().mockResolvedValue(undefined),
+      onReturnToLibrary: vi.fn(),
+    });
+
+    expect(screen.getByText('Track A')).toBeInTheDocument();
+
+    // Open All genres picker and type "1" — must NOT trigger assignment shortcut.
+    await user.click(screen.getByRole('button', { name: /All genres/i }));
+    const searchInput = screen.getByLabelText('Search genres');
+    await user.type(searchInput, '1');
+    expect(onAssignTrack).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+
+    // Keyboard shortcut "1" assigns Track A to Afro House.
+    await fireEvent.keyDown(window, { key: '1' });
+    expect(onAssignTrack).toHaveBeenCalledWith('t-a', 'g-afro');
+
+    // Keyboard shortcut ArrowRight defers Track B without assigning.
+    expect(await screen.findByText('Track B')).toBeInTheDocument();
+    await fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(onDeferTrack).toHaveBeenCalledWith('t-b');
+
+    // Pass completes without recycling deferred Track B.
+    expect(await screen.findByText('Pass complete')).toBeInTheDocument();
+  });
+
+  it('retains the current card when assignment save fails', async () => {
+    const user = userEvent.setup();
+    const onAssignTrack = vi.fn().mockResolvedValue(false);
+    render(SwipeView, {
+      snapshot: makeSwipeSnapshot(),
+      mode: 'fresh',
+      isBusy: false,
+      onModeChange: vi.fn(),
+      onAssignTrack,
+      onDeferTrack: vi.fn().mockResolvedValue(true),
+      onUndo: vi.fn().mockResolvedValue(undefined),
+      onSetPinnedGenres: vi.fn().mockResolvedValue(undefined),
+      onCreateGenre: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn().mockResolvedValue(undefined),
+      onReturnToLibrary: vi.fn(),
+    });
+
+    await user.click(screen.getByRole('button', { name: /Afro House/i }));
+    expect(onAssignTrack).toHaveBeenCalledWith('t-a', 'g-afro');
+    expect(screen.getByText('Track A')).toBeInTheDocument();
+  });
+});

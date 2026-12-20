@@ -2,7 +2,9 @@
   import { onMount } from 'svelte';
   import {
     applyResolution,
+    assignTrackGenre,
     createGenre,
+    deferTrack,
     deleteGenre,
     deleteRule,
     formatError,
@@ -18,6 +20,7 @@
     rescanLibrary,
     retryTrackAvailability,
     seedExampleGenres,
+    setPinnedGenres,
     undoLastAction,
     updateRule,
     type ImpactPreview,
@@ -32,6 +35,7 @@
   } from '$lib/features/workspace/state/helpers';
   import LibraryView from '$lib/features/library/components/LibraryView.svelte';
   import GenreManagerView from '$lib/features/genres/components/GenreManagerView.svelte';
+  import SwipeView from '$lib/features/swipe/components/SwipeView.svelte';
 
   let snapshot = $state<WorkspaceSnapshot>(emptySnapshot());
   let activeTab = $state<AppTab>('library');
@@ -221,6 +225,27 @@
     }
   }
 
+  async function handleAssignTrack(trackId: string, genreId: string): Promise<boolean> {
+    const next = await runAction(() => assignTrackGenre(trackId, genreId));
+    if (!next) return false;
+    snapshot = next;
+    return true;
+  }
+
+  async function handleDeferTrack(trackId: string): Promise<boolean> {
+    const next = await runAction(() => deferTrack(trackId));
+    if (!next) return false;
+    snapshot = next;
+    return true;
+  }
+
+  async function handleSetPinnedGenres(genreIds: string[]) {
+    const next = await runAction(() => setPinnedGenres(genreIds));
+    if (next) {
+      snapshot = next;
+    }
+  }
+
   function handleInspectGenre(genreId: string) {
     libraryGenreId = genreId;
     activeTab = 'library';
@@ -399,11 +424,19 @@
         onGoToSwipe={() => handleGoToSwipe('fresh')}
       />
     {:else}
-      <div
-        class="flex h-full flex-col items-center justify-center text-center text-sm text-neutral-500"
-      >
-        <p>Genre Swipe ({swipeMode}) — completing Phase 1A checks before activating Phase 1B.</p>
-      </div>
+      <SwipeView
+        {snapshot}
+        mode={swipeMode}
+        {isBusy}
+        onModeChange={(next) => (swipeMode = next)}
+        onAssignTrack={handleAssignTrack}
+        onDeferTrack={handleDeferTrack}
+        onUndo={handleUndo}
+        onSetPinnedGenres={handleSetPinnedGenres}
+        onCreateGenre={handleCreateGenre}
+        onRetryTrack={handleRetryTrack}
+        onReturnToLibrary={() => (activeTab = 'library')}
+      />
     {/if}
   </main>
 </div>
