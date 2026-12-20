@@ -12,7 +12,9 @@
     deferTrack,
     deleteGenre,
     deleteRule,
+    evaluatePlayerCompatibility,
     formatError,
+    getPlayerProfiles,
     getWorkspaceSnapshot,
     importFolder,
     mergeGenre,
@@ -23,6 +25,7 @@
     previewMergeGenre,
     previewRemoveRoot,
     previewResolution,
+    recordPlaybackReport,
     removeRoot,
     removeTrackSourceLink,
     renameGenre,
@@ -40,9 +43,12 @@
     type ConversionTargetFormat,
     type ImpactPreview,
     type ParsedMetadataSuggestion,
+    type PlaybackReportStatus,
+    type PlayerProfile,
     type ResolutionRequest,
     type RuleKind,
     type SourceLinkKind,
+    type TrackCompatibilityReport,
     type TrackMetadataUpdate,
     type WorkspaceSnapshot,
   } from '$lib/features/workspace/api/workspace';
@@ -68,6 +74,9 @@
   let libraryDirectOnly = $state(false);
   let librarySearch = $state('');
   let swipeMode = $state<SwipeMode>('fresh');
+  let playerProfiles = $state<PlayerProfile[]>([]);
+  let selectedPlayerId = $state('xdj-700');
+  let compatibilityReports = $state<TrackCompatibilityReport[]>([]);
 
   const playableFreshCount = $derived(
     snapshot.tracks.filter(
@@ -101,13 +110,42 @@
     }
   }
 
+  async function refreshCompatibility(playerId: string) {
+    if (!playerId) {
+      compatibilityReports = [];
+      return;
+    }
+    try {
+      compatibilityReports = await evaluatePlayerCompatibility(playerId);
+    } catch {
+      compatibilityReports = [];
+    }
+  }
+
   onMount(async () => {
     try {
-      snapshot = await getWorkspaceSnapshot();
+      const [loadedSnap, loadedProfiles] = await Promise.all([
+        getWorkspaceSnapshot(),
+        getPlayerProfiles(),
+      ]);
+      snapshot = loadedSnap;
+      playerProfiles = loadedProfiles;
+      if (loadedProfiles.length > 0 && !loadedProfiles.some((p) => p.id === selectedPlayerId)) {
+        selectedPlayerId = loadedProfiles[0]?.id ?? '';
+      }
+      await refreshCompatibility(selectedPlayerId);
     } catch (err: unknown) {
       showError(err);
     } finally {
       isLoading = false;
+    }
+  });
+
+  $effect(() => {
+    const pid = selectedPlayerId;
+    void snapshot.counts.total;
+    if (!isLoading && pid) {
+      void refreshCompatibility(pid);
     }
   });
 
@@ -355,6 +393,28 @@
     }
   }
 
+  async function handleSelectPlayer(playerId: string) {
+    selectedPlayerId = playerId;
+    await refreshCompatibility(playerId);
+  }
+
+  async function handleRecordPlaybackReport(
+    trackId: string,
+    playerId: string,
+    status: PlaybackReportStatus,
+    firmware: string | null,
+    notes: string | null,
+  ) {
+    const today = new Date().toISOString().slice(0, 10);
+    const next = await runAction(() =>
+      recordPlaybackReport(trackId, playerId, status, firmware, today, notes),
+    );
+    if (next) {
+      snapshot = next;
+      showStatus('Saved deck observation.');
+    }
+  }
+
   function handleInspectGenre(genreId: string) {
     libraryGenreId = genreId;
     activeTab = 'library';
@@ -546,6 +606,11 @@
         onSaveMetadata={handleSaveMetadata}
         onAddSourceLink={handleAddSourceLink}
         onRemoveSourceLink={handleRemoveSourceLink}
+        {playerProfiles}
+        {selectedPlayerId}
+        {compatibilityReports}
+        onSelectPlayer={(pid) => void handleSelectPlayer(pid)}
+        onRecordPlaybackReport={handleRecordPlaybackReport}
       />
     {:else if activeTab === 'genres'}
       <GenreManagerView

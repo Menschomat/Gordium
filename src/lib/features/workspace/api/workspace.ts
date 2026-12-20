@@ -63,6 +63,50 @@ export interface TrackMetadataUpdate {
   musicalKey?: string | null;
 }
 
+export type PlaybackReportStatus = 'not_tested' | 'played_ok' | 'failed_to_load' | 'playback_issue';
+
+export interface PlaybackReport {
+  playerId: string;
+  status: PlaybackReportStatus;
+  firmware: string | null;
+  date: string;
+  notes: string | null;
+  fileSize: number;
+  modifiedMs: number | null;
+}
+
+export interface PlayerProfile {
+  id: string;
+  name: string;
+  manufacturer: string;
+  sourceTitle: string;
+  sourceUrl: string;
+  checkedDate: string;
+  notes: string;
+}
+
+export type CompatibilityVerdict = 'meets_specs' | 'needs_review' | 'unknown' | 'incompatible';
+export type CheckStatus = 'pass' | 'review' | 'unknown' | 'fail';
+
+export interface RuleCheckResult {
+  field: string;
+  status: CheckStatus;
+  observed: string;
+  requirement: string;
+  nextAction: string | null;
+}
+
+export interface TrackCompatibilityReport {
+  trackId: string;
+  playerId: string;
+  verdict: CompatibilityVerdict;
+  summary: string;
+  checks: RuleCheckResult[];
+  sourceTitle: string;
+  sourceUrl: string;
+  checkedDate: string;
+}
+
 export interface ResolvedTrackView {
   id: string;
   canonicalPath: string;
@@ -78,6 +122,7 @@ export interface ResolvedTrackView {
   bpm: number | null;
   musicalKey: string | null;
   sourceLinks: SourceLink[];
+  playbackReports: PlaybackReport[];
   durationSecs: number | null;
   format: string;
   detectedContainer: string | null;
@@ -469,6 +514,32 @@ export function addTrackSourceLink(
 
 export function removeTrackSourceLink(trackId: string, linkId: string): Promise<WorkspaceSnapshot> {
   return invoke<WorkspaceSnapshot>('remove_track_source_link', { trackId, linkId });
+}
+
+export function getPlayerProfiles(): Promise<PlayerProfile[]> {
+  return invoke<PlayerProfile[]>('get_player_profiles');
+}
+
+export function evaluatePlayerCompatibility(playerId: string): Promise<TrackCompatibilityReport[]> {
+  return invoke<TrackCompatibilityReport[]>('evaluate_player_compatibility', { playerId });
+}
+
+export function recordPlaybackReport(
+  trackId: string,
+  playerId: string,
+  status: PlaybackReportStatus,
+  firmware: string | null,
+  date: string,
+  notes: string | null,
+): Promise<WorkspaceSnapshot> {
+  return invoke<WorkspaceSnapshot>('record_playback_report', {
+    trackId,
+    playerId,
+    status,
+    firmware,
+    date,
+    notes,
+  });
 }
 
 export function formatBytes(bytes: number): string {

@@ -412,6 +412,7 @@ pub fn compute_workspace_views(
             bpm: track.bpm,
             musical_key: track.musical_key.clone(),
             source_links: track.source_links.clone(),
+            playback_reports: track.playback_reports.clone(),
             duration_secs: track.duration_secs,
             format: track.format.clone(),
             detected_container: track.detected_container.clone(),

@@ -10,7 +10,10 @@
     formatDuration,
     formatSampleRate,
     type GenreView,
+    type PlaybackReportStatus,
+    type PlayerProfile,
     type ResolvedTrackView,
+    type TrackCompatibilityReport,
   } from '$lib/features/workspace/api/workspace';
   import { genreDisplayLabel, trackDisplayTitle } from '$lib/features/workspace/state/helpers';
 
@@ -18,14 +21,81 @@
     track: ResolvedTrackView | null;
     genreById: Map<string, GenreView>;
     isBusy: boolean;
+    playerProfile: PlayerProfile | null;
+    compatibility: TrackCompatibilityReport | null;
     onEditMetadata: (trackId: string) => void;
     onConvertTrack: (trackId: string) => void;
     onRetryTrack: (trackId: string) => void;
+    onRecordPlaybackReport: (
+      trackId: string,
+      playerId: string,
+      status: PlaybackReportStatus,
+      firmware: string | null,
+      notes: string | null,
+    ) => Promise<void>;
     onClose: () => void;
   }
 
-  let { track, genreById, isBusy, onEditMetadata, onConvertTrack, onRetryTrack, onClose }: Props =
-    $props();
+  let {
+    track,
+    genreById,
+    isBusy,
+    playerProfile,
+    compatibility,
+    onEditMetadata,
+    onConvertTrack,
+    onRetryTrack,
+    onRecordPlaybackReport,
+    onClose,
+  }: Props = $props();
+
+  let reportStatus = $state<PlaybackReportStatus>('not_tested');
+  let reportFirmware = $state('');
+  let reportNotes = $state('');
+
+  const currentReport = $derived(
+    track && playerProfile
+      ? (track.playbackReports.find((r) => r.playerId === playerProfile.id) ?? null)
+      : null,
+  );
+
+  const isReportStale = $derived(
+    Boolean(currentReport && track && currentReport.fileSize !== track.fileSize),
+  );
+
+  $effect(() => {
+    reportStatus = currentReport?.status ?? 'not_tested';
+    reportFirmware = currentReport?.firmware ?? '';
+    reportNotes = currentReport?.notes ?? '';
+  });
+
+  function verdictBadge(verdict: TrackCompatibilityReport['verdict']): {
+    label: string;
+    cls: string;
+  } {
+    if (verdict === 'meets_specs') {
+      return {
+        label: 'Meets specs',
+        cls: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-200',
+      };
+    }
+    if (verdict === 'incompatible') {
+      return {
+        label: 'Incompatible',
+        cls: 'bg-red-500/15 text-red-800 dark:text-red-200',
+      };
+    }
+    if (verdict === 'needs_review') {
+      return {
+        label: 'Needs review',
+        cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-200',
+      };
+    }
+    return {
+      label: 'Unknown',
+      cls: 'bg-neutral-500/15 text-neutral-700 dark:text-neutral-300',
+    };
+  }
 
   function effectiveGenreText(t: ResolvedTrackView): { text: string; tone: string } {
     const res = t.resolution;
@@ -316,6 +386,106 @@
               </dd>
             {/if}
           </dl>
+        </div>
+      {/if}
+
+      <!-- Player compatibility -->
+      {#if playerProfile && compatibility}
+        {@const badge = verdictBadge(compatibility.verdict)}
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">
+              {playerProfile.name}
+            </h3>
+            <span class={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
+              {badge.label}
+            </span>
+          </div>
+          <p class="text-[11px] text-neutral-600 dark:text-neutral-400">{compatibility.summary}</p>
+          <ul
+            class="divide-y divide-neutral-200/80 rounded-lg border border-neutral-200 text-[11px] dark:divide-neutral-800/80 dark:border-neutral-800"
+          >
+            {#each compatibility.checks as check (check.field)}
+              <li class="px-2.5 py-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium text-neutral-800 dark:text-neutral-200">
+                    {check.field}
+                  </span>
+                  <span
+                    class={check.status === 'fail'
+                      ? 'font-semibold text-red-700 dark:text-red-300'
+                      : check.status === 'pass'
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : 'text-amber-700 dark:text-amber-300'}
+                  >
+                    {check.observed}
+                  </span>
+                </div>
+                <div class="text-neutral-500">Req: {check.requirement}</div>
+                {#if check.nextAction}
+                  <div class="mt-0.5 text-amber-800 dark:text-amber-200">{check.nextAction}</div>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          <p class="text-[10px] text-neutral-500">
+            Source: {compatibility.sourceTitle} (checked {compatibility.checkedDate})
+          </p>
+
+          <!-- Manual deck observation -->
+          <div
+            class="mt-1 space-y-1.5 rounded-lg border border-neutral-200 bg-neutral-50/70 p-2.5 dark:border-neutral-800 dark:bg-neutral-950/50"
+          >
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-semibold tracking-wide text-neutral-500 uppercase">
+                Deck observation
+              </span>
+              {#if isReportStale}
+                <span class="text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                  File changed (stale)
+                </span>
+              {/if}
+            </div>
+            <select
+              aria-label="Deck playback status"
+              bind:value={reportStatus}
+              class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
+            >
+              <option value="not_tested">Not tested</option>
+              <option value="played_ok">Played successfully</option>
+              <option value="failed_to_load">Failed to load</option>
+              <option value="playback_issue">Playback issue</option>
+            </select>
+            <input
+              type="text"
+              aria-label="Player firmware"
+              bind:value={reportFirmware}
+              placeholder="Firmware (optional)"
+              class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
+            />
+            <input
+              type="text"
+              aria-label="Observation notes"
+              bind:value={reportNotes}
+              placeholder="Notes (optional)"
+              class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
+            />
+            <button
+              type="button"
+              disabled={isBusy}
+              onclick={() =>
+                void onRecordPlaybackReport(
+                  track.id,
+                  playerProfile.id,
+                  reportStatus,
+                  reportFirmware || null,
+                  reportNotes || null,
+                )}
+              class="w-full rounded bg-neutral-900 px-2 py-1 text-[11px] font-medium text-white hover:bg-neutral-800 disabled:opacity-45 dark:bg-neutral-100 dark:text-neutral-950"
+            >
+              Save observation
+            </button>
+          </div>
         </div>
       {/if}
 

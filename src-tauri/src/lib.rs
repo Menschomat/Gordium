@@ -66,6 +66,9 @@ pub fn run() {
             commands::metadata::update_track_metadata,
             commands::metadata::add_track_source_link,
             commands::metadata::remove_track_source_link,
+            commands::players::get_player_profiles,
+            commands::players::evaluate_player_compatibility,
+            commands::players::record_playback_report,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -37,6 +37,27 @@ pub struct SourceLink {
     pub label: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackReportStatus {
+    NotTested,
+    PlayedOk,
+    FailedToLoad,
+    PlaybackIssue,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaybackReport {
+    pub player_id: String,
+    pub status: PlaybackReportStatus,
+    pub firmware: Option<String>,
+    pub date: String,
+    pub notes: Option<String>,
+    pub file_size: u64,
+    pub modified_ms: Option<u64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackRecord {
@@ -61,6 +82,8 @@ pub struct TrackRecord {
     pub musical_key: Option<String>,
     #[serde(default)]
     pub source_links: Vec<SourceLink>,
+    #[serde(default)]
+    pub playback_reports: Vec<PlaybackReport>,
     pub duration_secs: Option<f64>,
     pub format: String,
     #[serde(default)]
@@ -209,6 +232,7 @@ pub struct ResolvedTrackView {
     pub bpm: Option<f32>,
     pub musical_key: Option<String>,
     pub source_links: Vec<SourceLink>,
+    pub playback_reports: Vec<PlaybackReport>,
     pub duration_secs: Option<f64>,
     pub format: String,
     pub detected_container: Option<String>,

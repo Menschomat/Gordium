@@ -20,8 +20,11 @@
     type GenreView,
     type ImpactPreview,
     type ParsedMetadataSuggestion,
+    type PlaybackReportStatus,
+    type PlayerProfile,
     type ResolvedTrackView,
     type SourceLinkKind,
+    type TrackCompatibilityReport,
     type TrackMetadataUpdate,
     type WorkspaceSnapshot,
   } from '$lib/features/workspace/api/workspace';
@@ -73,6 +76,17 @@
       label: string | null,
     ) => Promise<boolean>;
     onRemoveSourceLink: (trackId: string, linkId: string) => Promise<void>;
+    playerProfiles: PlayerProfile[];
+    selectedPlayerId: string;
+    compatibilityReports: TrackCompatibilityReport[];
+    onSelectPlayer: (playerId: string) => void;
+    onRecordPlaybackReport: (
+      trackId: string,
+      playerId: string,
+      status: PlaybackReportStatus,
+      firmware: string | null,
+      notes: string | null,
+    ) => Promise<void>;
   }
 
   type QuickFilter =
@@ -115,6 +129,11 @@
     onSaveMetadata,
     onAddSourceLink,
     onRemoveSourceLink,
+    playerProfiles,
+    selectedPlayerId,
+    compatibilityReports,
+    onSelectPlayer,
+    onRecordPlaybackReport,
   }: Props = $props();
 
   let manualPath = $state('');
@@ -162,6 +181,14 @@
   let colSize = $state(false);
 
   const genreById = $derived(new Map<string, GenreView>(snapshot.genres.map((g) => [g.id, g])));
+  const activePlayerProfile = $derived(
+    playerProfiles.find((p) => p.id === selectedPlayerId) ?? null,
+  );
+  const compatibilityByTrackId = $derived(
+    new SvelteMap<string, TrackCompatibilityReport>(
+      compatibilityReports.map((r) => [r.trackId, r]),
+    ),
+  );
 
   const allowedGenreIds = $derived.by(() => {
     if (!selectedGenreId) return null;
@@ -929,6 +956,21 @@
             {/each}
           </select>
 
+          {#if playerProfiles.length > 0}
+            <label for="library-player-profile" class="sr-only">Player compatibility profile</label>
+            <select
+              id="library-player-profile"
+              value={selectedPlayerId}
+              onchange={(e) => onSelectPlayer(e.currentTarget.value)}
+              title="Select DJ player compatibility profile"
+              class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs dark:border-neutral-700 dark:bg-neutral-900"
+            >
+              {#each playerProfiles as profile (profile.id)}
+                <option value={profile.id}>{profile.name}</option>
+              {/each}
+            </select>
+          {/if}
+
           {#if selectedGenreId}
             <label
               class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 py-1.5 text-xs text-neutral-700 dark:border-neutral-800 dark:text-neutral-300"
@@ -1304,9 +1346,14 @@
             track={activeTrack}
             {genreById}
             {isBusy}
+            playerProfile={activePlayerProfile}
+            compatibility={activeTrack
+              ? (compatibilityByTrackId.get(activeTrack.id) ?? null)
+              : null}
             onEditMetadata={(id) => (metadataTrackId = id)}
             onConvertTrack={(id) => (convertTrackIds = [id])}
             {onRetryTrack}
+            {onRecordPlaybackReport}
             onClose={() => (showInspector = false)}
           />
         </div>

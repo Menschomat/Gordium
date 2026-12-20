@@ -14,9 +14,10 @@ use super::audio::{
 use super::metadata::{build_source_link, suggest_metadata_from_filename};
 use super::model::{
     GenreNode, GenreRule, ImpactPreview, ImportRoot, ImportSummary, LibraryState,
-    MAX_PINNED_GENRES, ParsedMetadataSuggestion, RescanSummary, ResolutionAction,
-    ResolutionRequest, RuleKind, SCHEMA_VERSION, SourceLinkKind, TrackAvailability,
-    TrackMetadataUpdate, TrackRecord, UndoResult, WaveformData, WorkspaceSnapshot,
+    MAX_PINNED_GENRES, ParsedMetadataSuggestion, PlaybackReport, PlaybackReportStatus,
+    RescanSummary, ResolutionAction, ResolutionRequest, RuleKind, SCHEMA_VERSION, SourceLinkKind,
+    TrackAvailability, TrackMetadataUpdate, TrackRecord, UndoResult, WaveformData,
+    WorkspaceSnapshot,
 };
 use super::resolution::{
     clean_display_name, collect_descendant_ids, compute_workspace_views, normalize_label,
@@ -347,6 +348,7 @@ impl LibraryStore {
                     bpm: None,
                     musical_key: None,
                     source_links: Vec::new(),
+                    playback_reports: Vec::new(),
                     duration_secs: file.info.duration_secs,
                     format: file.format,
                     detected_container: file.info.detected_container,
@@ -648,6 +650,7 @@ impl LibraryStore {
                 bpm: None,
                 musical_key: None,
                 source_links: Vec::new(),
+                playback_reports: Vec::new(),
                 duration_secs: info.duration_secs,
                 format,
                 detected_container: info.detected_container,
@@ -1956,6 +1959,78 @@ impl LibraryStore {
         Self::commit(
             &mut inner,
             Some(format!("Remove source link from \"{track_name}\"")),
+            Vec::new(),
+            before,
+        )?;
+        Ok(Self::build_snapshot(&inner))
+    }
+
+    pub fn evaluate_player_compatibility(
+        &self,
+        player_id: &str,
+    ) -> Result<Vec<super::players::TrackCompatibilityReport>, String> {
+        let inner = self.lock()?;
+        let mut reports = Vec::with_capacity(inner.state.tracks.len());
+        for track in &inner.state.tracks {
+            reports.push(super::players::evaluate_track_for_player(track, player_id)?);
+        }
+        Ok(reports)
+    }
+
+    pub fn record_playback_report(
+        &self,
+        track_id: &str,
+        player_id: &str,
+        status: PlaybackReportStatus,
+        firmware: Option<String>,
+        date: &str,
+        notes: Option<String>,
+    ) -> Result<WorkspaceSnapshot, String> {
+        let valid_player = super::players::built_in_profiles()
+            .into_iter()
+            .any(|p| p.id == player_id);
+        if !valid_player {
+            return Err(format!("Unknown player profile: {player_id}"));
+        }
+        let mut inner = self.lock()?;
+        let before = inner.state.clone();
+        let track = inner
+            .state
+            .tracks
+            .iter_mut()
+            .find(|t| t.id == track_id)
+            .ok_or_else(|| "Track not found.".to_owned())?;
+
+        let clean_opt = |opt: Option<String>| -> Option<String> {
+            opt.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+        };
+        let report = PlaybackReport {
+            player_id: player_id.to_owned(),
+            status,
+            firmware: clean_opt(firmware),
+            date: date.trim().to_owned(),
+            notes: clean_opt(notes),
+            file_size: track.file_size,
+            modified_ms: track.modified_ms,
+        };
+        if let Some(existing) = track
+            .playback_reports
+            .iter_mut()
+            .find(|r| r.player_id == player_id)
+        {
+            *existing = report;
+        } else {
+            track.playback_reports.push(report);
+        }
+        let track_name = track
+            .title
+            .clone()
+            .unwrap_or_else(|| track.filename.clone());
+        Self::commit(
+            &mut inner,
+            Some(format!(
+                "Update {player_id} test report for \"{track_name}\""
+            )),
             Vec::new(),
             before,
         )?;

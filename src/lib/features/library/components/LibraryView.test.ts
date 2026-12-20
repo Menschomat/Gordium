@@ -53,6 +53,7 @@ function makeLibrarySnapshot(): WorkspaceSnapshot {
         bpm: null,
         musicalKey: null,
         sourceLinks: [],
+        playbackReports: [],
         durationSecs: 180,
         format: 'AIFF',
         detectedContainer: 'AIFF',
@@ -89,6 +90,7 @@ function makeLibrarySnapshot(): WorkspaceSnapshot {
         bpm: null,
         musicalKey: null,
         sourceLinks: [],
+        playbackReports: [],
         durationSecs: 200,
         format: 'MP3',
         detectedContainer: 'MP3',
@@ -135,6 +137,11 @@ function defaultConvertProps() {
     onSaveMetadata: vi.fn().mockResolvedValue(true),
     onAddSourceLink: vi.fn().mockResolvedValue(true),
     onRemoveSourceLink: vi.fn().mockResolvedValue(undefined),
+    playerProfiles: [],
+    selectedPlayerId: 'xdj-700',
+    compatibilityReports: [],
+    onSelectPlayer: vi.fn(),
+    onRecordPlaybackReport: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -243,6 +250,7 @@ describe('LibraryView', () => {
           bpm: null,
           musicalKey: null,
           sourceLinks: [],
+          playbackReports: [],
           durationSecs: 150,
           format: 'WAV',
           detectedContainer: 'WAV',
@@ -349,6 +357,11 @@ describe('LibraryView', () => {
       onSaveMetadata: vi.fn().mockResolvedValue(true),
       onAddSourceLink: vi.fn().mockResolvedValue(true),
       onRemoveSourceLink: vi.fn().mockResolvedValue(undefined),
+      playerProfiles: [],
+      selectedPlayerId: 'xdj-700',
+      compatibilityReports: [],
+      onSelectPlayer: vi.fn(),
+      onRecordPlaybackReport: vi.fn().mockResolvedValue(undefined),
     });
 
     // Click the WAV row to open its details in the right Inspector

@@ -807,3 +807,173 @@ fn acceptance_m1_m2_offline_parser_metadata_edit_source_links_and_undo() {
         .unwrap();
     assert_eq!(wav_reopened.source_links.len(), 1);
 }
+
+#[test]
+fn acceptance_p1_p2_player_profiles_verdicts_and_deck_observations() {
+    use super::model::{PlaybackReportStatus, TrackAvailability, TrackRecord};
+    use super::players::{CompatibilityVerdict, evaluate_track_for_player};
+
+    let make_track = |format: &str,
+                      codec: Option<&str>,
+                      sr: Option<u32>,
+                      bd: Option<u16>,
+                      br: Option<u32>,
+                      mismatch: bool| TrackRecord {
+        id: "t-1".to_owned(),
+        canonical_path: "/music/test".to_owned(),
+        root_id: "r-1".to_owned(),
+        filename: "test".to_owned(),
+        folder_path: "/music".to_owned(),
+        title: None,
+        artist: None,
+        mix: None,
+        release_album: None,
+        label: None,
+        year: None,
+        bpm: None,
+        musical_key: None,
+        source_links: Vec::new(),
+        playback_reports: Vec::new(),
+        duration_secs: Some(180.0),
+        format: format.to_owned(),
+        detected_container: Some(format.to_owned()),
+        extension_mismatch: mismatch,
+        codec: codec.map(ToOwned::to_owned),
+        sample_rate_hz: sr,
+        bit_depth: bd,
+        bitrate_kbps: br,
+        bitrate_kind: None,
+        channels: Some(2),
+        artwork_data_url: None,
+        original_genres: Vec::new(),
+        previous_original_genres: None,
+        source_tags_changed: false,
+        approved_genre_id: None,
+        swipe_deferred: false,
+        availability: TrackAvailability::Available,
+        file_size: 1000,
+        modified_ms: Some(1),
+    };
+
+    // P1: Valid 44.1 kHz 16-bit AIFF meets specs on XDJ-700 and CDJ-3000.
+    let good_aiff = make_track(
+        "AIFF",
+        Some("PCM"),
+        Some(44_100),
+        Some(16),
+        Some(1411),
+        false,
+    );
+    assert_eq!(
+        evaluate_track_for_player(&good_aiff, "xdj-700")
+            .unwrap()
+            .verdict,
+        CompatibilityVerdict::MeetsSpecs
+    );
+
+    // P1: FLAC fails XDJ-700, passes XDJ-1000MK2 / CDJ-2000NXS2 / CDJ-3000.
+    let flac = make_track("FLAC", Some("FLAC"), Some(44_100), Some(16), None, false);
+    assert_eq!(
+        evaluate_track_for_player(&flac, "xdj-700").unwrap().verdict,
+        CompatibilityVerdict::Incompatible
+    );
+    assert_eq!(
+        evaluate_track_for_player(&flac, "xdj-1000mk2")
+            .unwrap()
+            .verdict,
+        CompatibilityVerdict::MeetsSpecs
+    );
+
+    // P1: 96 kHz AIFF fails XDJ-700 & XDJ-1000MK2, passes CDJ-2000NXS2 & CDJ-3000.
+    let hires = make_track("AIFF", Some("PCM"), Some(96_000), Some(24), None, false);
+    assert_eq!(
+        evaluate_track_for_player(&hires, "xdj-700")
+            .unwrap()
+            .verdict,
+        CompatibilityVerdict::Incompatible
+    );
+    assert_eq!(
+        evaluate_track_for_player(&hires, "xdj-1000mk2")
+            .unwrap()
+            .verdict,
+        CompatibilityVerdict::Incompatible
+    );
+    assert_eq!(
+        evaluate_track_for_player(&hires, "cdj-2000nxs2")
+            .unwrap()
+            .verdict,
+        CompatibilityVerdict::MeetsSpecs
+    );
+    assert_eq!(
+        evaluate_track_for_player(&hires, "cdj-3000")
+            .unwrap()
+            .verdict,
+        CompatibilityVerdict::MeetsSpecs
+    );
+
+    // P1: 32-bit WAV fails XDJ-700 AND CDJ-3000.
+    let bit32 = make_track("WAV", Some("PCM"), Some(44_100), Some(32), None, false);
+    assert_eq!(
+        evaluate_track_for_player(&bit32, "xdj-700")
+            .unwrap()
+            .verdict,
+        CompatibilityVerdict::Incompatible
+    );
+    assert_eq!(
+        evaluate_track_for_player(&bit32, "cdj-3000")
+            .unwrap()
+            .verdict,
+        CompatibilityVerdict::Incompatible
+    );
+
+    // P1: Unknown stream metadata yields Unknown (no guessed pass).
+    let unknown = make_track("AIFF", None, None, None, None, false);
+    assert_eq!(
+        evaluate_track_for_player(&unknown, "xdj-700")
+            .unwrap()
+            .verdict,
+        CompatibilityVerdict::Unknown
+    );
+
+    // P1: Extension mismatch yields NeedsReview even when stream passes.
+    let mismatch = make_track("AIFF", Some("PCM"), Some(44_100), Some(16), None, true);
+    assert_eq!(
+        evaluate_track_for_player(&mismatch, "xdj-700")
+            .unwrap()
+            .verdict,
+        CompatibilityVerdict::NeedsReview
+    );
+
+    // P2: Failed physical deck observation coexists with MeetsSpecs without rewriting verdict.
+    let suite = build_fixture_suite();
+    let store = LibraryStore::open(suite.state_path.clone()).unwrap();
+    let (_, snap) = store
+        .import_root(suite.parent_root.to_str().unwrap())
+        .unwrap();
+    let aiff = snap
+        .tracks
+        .iter()
+        .find(|t| t.filename == "untagged_a.aiff")
+        .unwrap()
+        .clone();
+    let after_report = store
+        .record_playback_report(
+            &aiff.id,
+            "xdj-700",
+            PlaybackReportStatus::FailedToLoad,
+            Some("1.13".to_owned()),
+            "2026-12-20",
+            Some("E-8305 on club USB".to_owned()),
+        )
+        .unwrap();
+    let track_with_report = after_report
+        .tracks
+        .iter()
+        .find(|t| t.id == aiff.id)
+        .unwrap();
+    assert_eq!(track_with_report.playback_reports.len(), 1);
+    assert_eq!(
+        track_with_report.playback_reports[0].status,
+        PlaybackReportStatus::FailedToLoad
+    );
+}
