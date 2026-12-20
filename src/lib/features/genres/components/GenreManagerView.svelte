@@ -1,4 +1,8 @@
 <script lang="ts">
+  import ArrowElbowDownRight from 'phosphor-svelte/lib/ArrowElbowDownRight';
+  import GitMerge from 'phosphor-svelte/lib/GitMerge';
+  import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
+  import Trash from 'phosphor-svelte/lib/Trash';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import {
     type GenreRule,
@@ -525,46 +529,54 @@
                 {g.directCount} direct · {g.inclusiveCount} total
               </span>
 
-              <div class="ml-auto flex flex-wrap items-center gap-1.5 text-xs">
+              <div class="ml-auto flex items-center gap-1 text-xs">
                 <button
                   type="button"
+                  aria-label="Rename"
+                  title={`Rename "${g.name}"`}
                   onclick={() => {
                     renamingId = g.id;
                     renameDraft = g.name;
                   }}
-                  class="rounded border border-neutral-300 px-2 py-0.5 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                  class="inline-flex h-7 w-7 items-center justify-center rounded border border-neutral-300 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
                 >
-                  Rename
+                  <PencilSimple size={14} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
+                  aria-label="Move to"
+                  title={`Move "${g.name}" to another parent`}
                   onclick={() => {
                     movingId = movingId === g.id ? null : g.id;
                     moveParentDraft = g.parentId ?? '';
                   }}
-                  class="rounded border border-neutral-300 px-2 py-0.5 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                  class="inline-flex h-7 w-7 items-center justify-center rounded border border-neutral-300 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
                 >
-                  Move to
+                  <ArrowElbowDownRight size={14} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
+                  aria-label="Merge"
+                  title={`Merge "${g.name}" into another genre`}
                   onclick={() => {
                     mergeSourceId = mergeSourceId === g.id ? null : g.id;
                     mergeTargetId = '';
                   }}
-                  class="rounded border border-neutral-300 px-2 py-0.5 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                  class="inline-flex h-7 w-7 items-center justify-center rounded border border-neutral-300 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
                 >
-                  Merge
+                  <GitMerge size={14} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
+                  aria-label="Remove"
+                  title={`Remove "${g.name}"`}
                   onclick={() => {
                     deleteSourceId = deleteSourceId === g.id ? null : g.id;
                     deleteReassignId = '';
                   }}
-                  class="rounded border border-red-300 px-2 py-0.5 text-red-700 hover:bg-red-50 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/40"
+                  class="inline-flex h-7 w-7 items-center justify-center rounded border border-red-300 text-red-700 hover:bg-red-50 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/40"
                 >
-                  Remove
+                  <Trash size={14} aria-hidden="true" />
                 </button>
               </div>
             {/if}
@@ -957,20 +969,24 @@
               >
                 {rule.kind === 'alias' ? 'Spelling alias' : 'Broad mapping'}
               </span>
-              <div class="ml-auto flex items-center gap-1.5 text-xs">
+              <div class="ml-auto flex items-center gap-1 text-xs">
                 <button
                   type="button"
+                  aria-label="Edit"
+                  title="Edit rule"
                   onclick={() => startEditRule(rule)}
-                  class="rounded border border-neutral-300 px-2 py-0.5 dark:border-neutral-700"
+                  class="inline-flex h-7 w-7 items-center justify-center rounded border border-neutral-300 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
                 >
-                  Edit
+                  <PencilSimple size={14} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
+                  aria-label="Remove"
+                  title="Remove rule"
                   onclick={() => void onDeleteRule(rule.id)}
-                  class="rounded border border-red-300 px-2 py-0.5 text-red-700 dark:border-red-900/60 dark:text-red-300"
+                  class="inline-flex h-7 w-7 items-center justify-center rounded border border-red-300 text-red-700 hover:bg-red-50 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/40"
                 >
-                  Remove
+                  <Trash size={14} aria-hidden="true" />
                 </button>
               </div>
             {/if}
