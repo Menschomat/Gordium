@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import ArrowCounterClockwise from 'phosphor-svelte/lib/ArrowCounterClockwise';
+  import Gear from 'phosphor-svelte/lib/Gear';
   import X from 'phosphor-svelte/lib/X';
   import {
     applyResolution,
@@ -60,6 +61,7 @@
   import LibraryView from '$lib/features/library/components/LibraryView.svelte';
   import GenreManagerView from '$lib/features/genres/components/GenreManagerView.svelte';
   import SwipeView from '$lib/features/swipe/components/SwipeView.svelte';
+  import SettingsModal from '$lib/features/workspace/components/SettingsModal.svelte';
 
   let snapshot = $state<WorkspaceSnapshot>(emptySnapshot());
   let activeTab = $state<AppTab>('library');
@@ -75,8 +77,12 @@
   let librarySearch = $state('');
   let swipeMode = $state<SwipeMode>('fresh');
   let playerProfiles = $state<PlayerProfile[]>([]);
-  let selectedPlayerId = $state('xdj-700');
+  let selectedPlayerId = $state(
+    (typeof localStorage !== 'undefined' && localStorage.getItem('gordium.playerProfile')) ||
+      'xdj-700',
+  );
   let compatibilityReports = $state<TrackCompatibilityReport[]>([]);
+  let showSettings = $state(false);
 
   const playableFreshCount = $derived(
     snapshot.tracks.filter(
@@ -395,6 +401,9 @@
 
   async function handleSelectPlayer(playerId: string) {
     selectedPlayerId = playerId;
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('gordium.playerProfile', playerId);
+    }
     await refreshCompatibility(playerId);
   }
 
@@ -536,6 +545,15 @@
       >
         <ArrowCounterClockwise size={16} aria-hidden="true" />
       </button>
+      <button
+        type="button"
+        aria-label="Settings"
+        title="Settings (DJ player profile)"
+        onclick={() => (showSettings = true)}
+        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-300 text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+      >
+        <Gear size={16} aria-hidden="true" />
+      </button>
     </div>
   </header>
 
@@ -606,10 +624,8 @@
         onSaveMetadata={handleSaveMetadata}
         onAddSourceLink={handleAddSourceLink}
         onRemoveSourceLink={handleRemoveSourceLink}
-        {playerProfiles}
-        {selectedPlayerId}
+        activePlayerProfile={playerProfiles.find((p) => p.id === selectedPlayerId) ?? null}
         {compatibilityReports}
-        onSelectPlayer={(pid) => void handleSelectPlayer(pid)}
         onRecordPlaybackReport={handleRecordPlaybackReport}
       />
     {:else if activeTab === 'genres'}
@@ -649,3 +665,12 @@
     {/if}
   </main>
 </div>
+
+{#if showSettings}
+  <SettingsModal
+    {playerProfiles}
+    {selectedPlayerId}
+    onSelectPlayer={(pid) => void handleSelectPlayer(pid)}
+    onClose={() => (showSettings = false)}
+  />
+{/if}

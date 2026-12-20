@@ -137,10 +137,8 @@ function defaultConvertProps() {
     onSaveMetadata: vi.fn().mockResolvedValue(true),
     onAddSourceLink: vi.fn().mockResolvedValue(true),
     onRemoveSourceLink: vi.fn().mockResolvedValue(undefined),
-    playerProfiles: [],
-    selectedPlayerId: 'xdj-700',
+    activePlayerProfile: null,
     compatibilityReports: [],
-    onSelectPlayer: vi.fn(),
     onRecordPlaybackReport: vi.fn().mockResolvedValue(undefined),
   };
 }
@@ -357,10 +355,8 @@ describe('LibraryView', () => {
       onSaveMetadata: vi.fn().mockResolvedValue(true),
       onAddSourceLink: vi.fn().mockResolvedValue(true),
       onRemoveSourceLink: vi.fn().mockResolvedValue(undefined),
-      playerProfiles: [],
-      selectedPlayerId: 'xdj-700',
+      activePlayerProfile: null,
       compatibilityReports: [],
-      onSelectPlayer: vi.fn(),
       onRecordPlaybackReport: vi.fn().mockResolvedValue(undefined),
     });
 

@@ -76,10 +76,8 @@
       label: string | null,
     ) => Promise<boolean>;
     onRemoveSourceLink: (trackId: string, linkId: string) => Promise<void>;
-    playerProfiles: PlayerProfile[];
-    selectedPlayerId: string;
+    activePlayerProfile: PlayerProfile | null;
     compatibilityReports: TrackCompatibilityReport[];
-    onSelectPlayer: (playerId: string) => void;
     onRecordPlaybackReport: (
       trackId: string,
       playerId: string,
@@ -129,10 +127,8 @@
     onSaveMetadata,
     onAddSourceLink,
     onRemoveSourceLink,
-    playerProfiles,
-    selectedPlayerId,
+    activePlayerProfile,
     compatibilityReports,
-    onSelectPlayer,
     onRecordPlaybackReport,
   }: Props = $props();
 
@@ -181,9 +177,6 @@
   let colSize = $state(false);
 
   const genreById = $derived(new Map<string, GenreView>(snapshot.genres.map((g) => [g.id, g])));
-  const activePlayerProfile = $derived(
-    playerProfiles.find((p) => p.id === selectedPlayerId) ?? null,
-  );
   const compatibilityByTrackId = $derived(
     new SvelteMap<string, TrackCompatibilityReport>(
       compatibilityReports.map((r) => [r.trackId, r]),
@@ -955,21 +948,6 @@
               </option>
             {/each}
           </select>
-
-          {#if playerProfiles.length > 0}
-            <label for="library-player-profile" class="sr-only">Player compatibility profile</label>
-            <select
-              id="library-player-profile"
-              value={selectedPlayerId}
-              onchange={(e) => onSelectPlayer(e.currentTarget.value)}
-              title="Select DJ player compatibility profile"
-              class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs dark:border-neutral-700 dark:bg-neutral-900"
-            >
-              {#each playerProfiles as profile (profile.id)}
-                <option value={profile.id}>{profile.name}</option>
-              {/each}
-            </select>
-          {/if}
 
           {#if selectedGenreId}
             <label

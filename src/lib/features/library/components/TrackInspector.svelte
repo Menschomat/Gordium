@@ -52,6 +52,15 @@
   let reportStatus = $state<PlaybackReportStatus>('not_tested');
   let reportFirmware = $state('');
   let reportNotes = $state('');
+  let showObservationEditor = $state(false);
+
+  const reportStatusLabel = $derived.by(() => {
+    const s = currentReport?.status ?? 'not_tested';
+    if (s === 'played_ok') return 'Played OK';
+    if (s === 'failed_to_load') return 'Failed to load';
+    if (s === 'playback_issue') return 'Playback issue';
+    return 'Not tested';
+  });
 
   const currentReport = $derived(
     track && playerProfile
@@ -432,59 +441,93 @@
             Source: {compatibility.sourceTitle} (checked {compatibility.checkedDate})
           </p>
 
-          <!-- Manual deck observation -->
-          <div
-            class="mt-1 space-y-1.5 rounded-lg border border-neutral-200 bg-neutral-50/70 p-2.5 dark:border-neutral-800 dark:bg-neutral-950/50"
-          >
-            <div class="flex items-center justify-between">
-              <span class="text-[10px] font-semibold tracking-wide text-neutral-500 uppercase">
-                Deck observation
-              </span>
-              {#if isReportStale}
-                <span class="text-[10px] font-medium text-amber-700 dark:text-amber-300">
-                  File changed (stale)
+          <!-- Compact manual deck observation -->
+          <div class="pt-0.5">
+            {#if !showObservationEditor}
+              <div class="flex items-center justify-between gap-2 text-[11px]">
+                <span class="text-neutral-500">
+                  Deck test:
+                  <span
+                    class={currentReport?.status === 'failed_to_load' ||
+                    currentReport?.status === 'playback_issue'
+                      ? 'font-medium text-red-700 dark:text-red-300'
+                      : currentReport?.status === 'played_ok'
+                        ? 'font-medium text-emerald-700 dark:text-emerald-300'
+                        : 'text-neutral-700 dark:text-neutral-300'}
+                  >
+                    {reportStatusLabel}
+                  </span>
+                  {#if isReportStale}
+                    <span class="text-amber-700 dark:text-amber-300"> (stale)</span>
+                  {/if}
                 </span>
-              {/if}
-            </div>
-            <select
-              aria-label="Deck playback status"
-              bind:value={reportStatus}
-              class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
-            >
-              <option value="not_tested">Not tested</option>
-              <option value="played_ok">Played successfully</option>
-              <option value="failed_to_load">Failed to load</option>
-              <option value="playback_issue">Playback issue</option>
-            </select>
-            <input
-              type="text"
-              aria-label="Player firmware"
-              bind:value={reportFirmware}
-              placeholder="Firmware (optional)"
-              class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
-            />
-            <input
-              type="text"
-              aria-label="Observation notes"
-              bind:value={reportNotes}
-              placeholder="Notes (optional)"
-              class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
-            />
-            <button
-              type="button"
-              disabled={isBusy}
-              onclick={() =>
-                void onRecordPlaybackReport(
-                  track.id,
-                  playerProfile.id,
-                  reportStatus,
-                  reportFirmware || null,
-                  reportNotes || null,
-                )}
-              class="w-full rounded bg-neutral-900 px-2 py-1 text-[11px] font-medium text-white hover:bg-neutral-800 disabled:opacity-45 dark:bg-neutral-100 dark:text-neutral-950"
-            >
-              Save observation
-            </button>
+                <button
+                  type="button"
+                  onclick={() => (showObservationEditor = true)}
+                  class="text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
+                >
+                  Log
+                </button>
+              </div>
+            {:else}
+              <div
+                class="space-y-1.5 rounded-lg border border-neutral-200 bg-neutral-50/60 p-2.5 dark:border-neutral-800 dark:bg-neutral-950/50"
+              >
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-semibold tracking-wide text-neutral-500 uppercase">
+                    Log deck test
+                  </span>
+                  <button
+                    type="button"
+                    onclick={() => (showObservationEditor = false)}
+                    class="text-[10px] text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <select
+                  aria-label="Deck playback status"
+                  bind:value={reportStatus}
+                  class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
+                >
+                  <option value="not_tested">Not tested</option>
+                  <option value="played_ok">Played successfully</option>
+                  <option value="failed_to_load">Failed to load</option>
+                  <option value="playback_issue">Playback issue</option>
+                </select>
+                <input
+                  type="text"
+                  aria-label="Player firmware"
+                  bind:value={reportFirmware}
+                  placeholder="Firmware (optional)"
+                  class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
+                />
+                <input
+                  type="text"
+                  aria-label="Observation notes"
+                  bind:value={reportNotes}
+                  placeholder="Notes (optional)"
+                  class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
+                />
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onclick={async () => {
+                    await onRecordPlaybackReport(
+                      track.id,
+                      playerProfile.id,
+                      reportStatus,
+                      reportFirmware || null,
+                      reportNotes || null,
+                    );
+                    showObservationEditor = false;
+                  }}
+                  class="w-full rounded-md bg-amber-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-amber-500 disabled:opacity-45"
+                >
+                  Save
+                </button>
+              </div>
+            {/if}
           </div>
         </div>
       {/if}
