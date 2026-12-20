@@ -348,6 +348,123 @@ impl LibraryStore {
         Ok((summary, Self::build_snapshot(&inner)))
     }
 
+    pub fn preview_remove_root(&self, root_id: &str) -> Result<ImpactPreview, String> {
+        let inner = self.lock()?;
+        let root = inner
+            .state
+            .roots
+            .iter()
+            .find(|r| r.id == root_id)
+            .ok_or_else(|| "Folder root not found.".to_owned())?;
+
+        let remaining_roots: Vec<&ImportRoot> = inner
+            .state
+            .roots
+            .iter()
+            .filter(|r| r.id != root_id)
+            .collect();
+
+        let mut removed_names = Vec::new();
+        let mut preserved_count = 0usize;
+
+        for track in &inner.state.tracks {
+            if track.root_id != root_id {
+                continue;
+            }
+            let track_path = Path::new(&track.canonical_path);
+            let covered_by_other = remaining_roots
+                .iter()
+                .any(|other| track_path.starts_with(Path::new(&other.path)));
+            if covered_by_other {
+                preserved_count += 1;
+            } else {
+                removed_names.push(
+                    track
+                        .title
+                        .clone()
+                        .unwrap_or_else(|| track.filename.clone()),
+                );
+            }
+        }
+
+        let folder_label = Path::new(&root.path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| root.path.clone());
+
+        let mut conflict_warnings = Vec::new();
+        if preserved_count > 0 {
+            conflict_warnings.push(format!(
+                "{preserved_count} track(s) are also inside another imported folder and will be kept with their decisions."
+            ));
+        }
+
+        Ok(ImpactPreview {
+            title: format!("Remove folder \"{folder_label}\" from Gordium"),
+            affected_track_count: removed_names.len(),
+            affected_track_names: removed_names.into_iter().take(12).collect(),
+            affected_child_count: 0,
+            affected_rule_count: 0,
+            affected_pin_count: 0,
+            newly_matched_track_count: 0,
+            conflict_warnings,
+        })
+    }
+
+    pub fn remove_root(&self, root_id: &str) -> Result<WorkspaceSnapshot, String> {
+        let mut inner = self.lock()?;
+        let root = inner
+            .state
+            .roots
+            .iter()
+            .find(|r| r.id == root_id)
+            .cloned()
+            .ok_or_else(|| "Folder root not found.".to_owned())?;
+
+        let folder_label = Path::new(&root.path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| root.path.clone());
+
+        let before = inner.state.clone();
+        let remaining_roots: Vec<ImportRoot> = inner
+            .state
+            .roots
+            .iter()
+            .filter(|r| r.id != root_id)
+            .cloned()
+            .collect();
+
+        let mut kept_tracks = Vec::with_capacity(inner.state.tracks.len());
+        for mut track in inner.state.tracks.drain(..) {
+            if track.root_id == root_id {
+                let track_path = PathBuf::from(&track.canonical_path);
+                if let Some(other) = remaining_roots
+                    .iter()
+                    .find(|other| track_path.starts_with(Path::new(&other.path)))
+                {
+                    track.root_id = other.id.clone();
+                    kept_tracks.push(track);
+                }
+            } else {
+                kept_tracks.push(track);
+            }
+        }
+
+        inner.state.roots = remaining_roots;
+        inner.state.tracks = kept_tracks;
+
+        Self::commit(
+            &mut inner,
+            Some(format!("Remove folder \"{folder_label}\"")),
+            Vec::new(),
+            before,
+        )?;
+        Ok(Self::build_snapshot(&inner))
+    }
+
     pub fn rescan_all(&self) -> Result<(RescanSummary, WorkspaceSnapshot), String> {
         let roots: Vec<ImportRoot> = {
             let inner = self.lock()?;

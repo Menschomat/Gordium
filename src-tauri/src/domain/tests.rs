@@ -442,3 +442,58 @@ fn acceptance_s1_swipe_assign_defer_undo_and_offline_rescan() {
     assert_eq!(a_offline.availability, TrackAvailability::Offline);
     assert!(a_offline.approved_genre_id.is_some());
 }
+
+#[test]
+fn acceptance_1b5_remove_root_preserves_overlapping_tracks_and_undoes() {
+    let suite = build_fixture_suite();
+    let store = LibraryStore::open(suite.state_path.clone()).unwrap();
+
+    let (house, _) = store.create_genre("House", None).unwrap();
+    let (parent_imp, _) = store
+        .import_root(suite.parent_root.to_str().unwrap())
+        .unwrap();
+    let (child_imp, snap) = store
+        .import_root(suite.child_root.to_str().unwrap())
+        .unwrap();
+
+    let child_track = snap
+        .tracks
+        .iter()
+        .find(|t| t.filename == "afro_2.wav")
+        .unwrap()
+        .clone();
+    store
+        .assign_track_genre(&child_track.id, &house.id)
+        .unwrap();
+
+    // Removing the parent root should keep tracks also covered by child_root.
+    let preview = store.preview_remove_root(&parent_imp.root.id).unwrap();
+    assert_eq!(preview.affected_track_count, 6);
+    assert_eq!(preview.conflict_warnings.len(), 1);
+
+    let after_parent_removed = store.remove_root(&parent_imp.root.id).unwrap();
+    assert_eq!(after_parent_removed.roots.len(), 1);
+    assert_eq!(after_parent_removed.roots[0].id, child_imp.root.id);
+    assert_eq!(after_parent_removed.counts.total, 3);
+    let preserved_child = after_parent_removed
+        .tracks
+        .iter()
+        .find(|t| t.id == child_track.id)
+        .unwrap();
+    assert_eq!(
+        preserved_child.approved_genre_id.as_deref(),
+        Some(house.id.as_str())
+    );
+
+    // Undo restores the parent root and all 9 tracks.
+    let after_undo = store.undo().unwrap();
+    assert_eq!(after_undo.snapshot.roots.len(), 2);
+    assert_eq!(after_undo.snapshot.counts.total, 9);
+
+    // Removing both roots still leaves original files byte-identical on disk.
+    store.remove_root(&child_imp.root.id).unwrap();
+    let after_both = store.remove_root(&parent_imp.root.id).unwrap();
+    assert_eq!(after_both.roots.len(), 0);
+    assert_eq!(after_both.counts.total, 0);
+    suite.assert_originals_unchanged();
+}

@@ -15,7 +15,9 @@
     pickFolderDialog,
     previewDeleteGenre,
     previewMergeGenre,
+    previewRemoveRoot,
     previewResolution,
+    removeRoot,
     renameGenre,
     rescanLibrary,
     retryTrackAvailability,
@@ -107,6 +109,17 @@
     showStatus(
       `Imported ${summary.added} new, ${summary.updated} updated, ${summary.duplicatesSkipped} already tracked${summary.unreadable > 0 ? `, ${summary.unreadable} unreadable` : ''}. Originals untouched.`,
     );
+  }
+
+  function handlePreviewRemoveRoot(rootId: string): Promise<ImpactPreview | null> {
+    return runAction(() => previewRemoveRoot(rootId));
+  }
+
+  async function handleRemoveRoot(rootId: string) {
+    const next = await runAction(() => removeRoot(rootId));
+    if (!next) return;
+    snapshot = next;
+    showStatus('Removed folder from Gordium. Original audio files were not touched.');
   }
 
   async function handleRescan() {
@@ -417,6 +430,8 @@
         onImportDialog={() => void handleImportDialog()}
         onImportPath={(p) => void handleImportPath(p)}
         onRescan={() => void handleRescan()}
+        onPreviewRemoveRoot={handlePreviewRemoveRoot}
+        onRemoveRoot={handleRemoveRoot}
         onRetryTrack={(id) => void handleRetryTrack(id)}
         onGoToSwipe={handleGoToSwipe}
         onGoToReview={() => (activeTab = 'genres')}

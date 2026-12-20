@@ -207,6 +207,14 @@ export function importFolder(path: string): Promise<[ImportSummary, WorkspaceSna
   return invoke<[ImportSummary, WorkspaceSnapshot]>('import_folder', { path });
 }
 
+export function previewRemoveRoot(rootId: string): Promise<ImpactPreview> {
+  return invoke<ImpactPreview>('preview_remove_root', { rootId });
+}
+
+export function removeRoot(rootId: string): Promise<WorkspaceSnapshot> {
+  return invoke<WorkspaceSnapshot>('remove_root', { rootId });
+}
+
 export function rescanLibrary(): Promise<[RescanSummary, WorkspaceSnapshot]> {
   return invoke<[RescanSummary, WorkspaceSnapshot]>('rescan_library');
 }

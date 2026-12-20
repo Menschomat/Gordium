@@ -2,6 +2,7 @@
   import {
     formatDuration,
     type GenreView,
+    type ImpactPreview,
     type ResolvedTrackView,
     type WorkspaceSnapshot,
   } from '$lib/features/workspace/api/workspace';
@@ -10,6 +11,7 @@
     genreDisplayLabel,
     trackDisplayTitle,
   } from '$lib/features/workspace/state/helpers';
+  import FolderManagerModal from './FolderManagerModal.svelte';
 
   interface Props {
     snapshot: WorkspaceSnapshot;
@@ -25,6 +27,8 @@
     onImportDialog: () => void;
     onImportPath: (path: string) => void;
     onRescan: () => void;
+    onPreviewRemoveRoot: (rootId: string) => Promise<ImpactPreview | null>;
+    onRemoveRoot: (rootId: string) => Promise<void>;
     onRetryTrack: (trackId: string) => void;
     onGoToSwipe: (mode?: 'fresh' | 'later') => void;
     onGoToReview: () => void;
@@ -44,6 +48,8 @@
     onImportDialog,
     onImportPath,
     onRescan,
+    onPreviewRemoveRoot,
+    onRemoveRoot,
     onRetryTrack,
     onGoToSwipe,
     onGoToReview,
@@ -51,6 +57,7 @@
 
   let manualPath = $state('');
   let showPathInput = $state(false);
+  let showFolderManager = $state(false);
 
   const genreById = $derived(new Map<string, GenreView>(snapshot.genres.map((g) => [g.id, g])));
 
@@ -173,6 +180,14 @@
     {/if}
 
     <div class="ml-auto flex items-center gap-2">
+      <button
+        type="button"
+        disabled={isBusy}
+        onclick={() => (showFolderManager = true)}
+        class="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+      >
+        Folders ({snapshot.roots.length})
+      </button>
       <button
         type="button"
         disabled={isBusy}
@@ -401,3 +416,21 @@
     </div>
   {/if}
 </div>
+
+{#if showFolderManager}
+  <FolderManagerModal
+    {snapshot}
+    {isBusy}
+    {onImportDialog}
+    {onImportPath}
+    {onRescan}
+    {onPreviewRemoveRoot}
+    onRemoveRoot={async (rootId) => {
+      await onRemoveRoot(rootId);
+      if (selectedRootId === rootId) {
+        onSelectRoot('');
+      }
+    }}
+    onClose={() => (showFolderManager = false)}
+  />
+{/if}

@@ -1,6 +1,8 @@
 use tauri::State;
 
-use crate::domain::model::{ImportSummary, RescanSummary, UndoResult, WorkspaceSnapshot};
+use crate::domain::model::{
+    ImpactPreview, ImportSummary, RescanSummary, UndoResult, WorkspaceSnapshot,
+};
 use crate::domain::store::LibraryStore;
 
 #[tauri::command]
@@ -14,6 +16,22 @@ pub fn import_folder(
     store: State<'_, LibraryStore>,
 ) -> Result<(ImportSummary, WorkspaceSnapshot), String> {
     store.import_root(&path)
+}
+
+#[tauri::command]
+pub fn preview_remove_root(
+    root_id: String,
+    store: State<'_, LibraryStore>,
+) -> Result<ImpactPreview, String> {
+    store.preview_remove_root(&root_id)
+}
+
+#[tauri::command]
+pub fn remove_root(
+    root_id: String,
+    store: State<'_, LibraryStore>,
+) -> Result<WorkspaceSnapshot, String> {
+    store.remove_root(&root_id)
 }
 
 #[tauri::command]

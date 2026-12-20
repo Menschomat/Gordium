@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { WorkspaceSnapshot } from '$lib/features/workspace/api/workspace';
+import type { ImpactPreview, WorkspaceSnapshot } from '$lib/features/workspace/api/workspace';
 import { emptySnapshot } from '$lib/features/workspace/state/helpers';
 import LibraryView from './LibraryView.svelte';
 
@@ -103,6 +104,8 @@ describe('LibraryView', () => {
       onImportDialog: vi.fn(),
       onImportPath: vi.fn(),
       onRescan: vi.fn(),
+      onPreviewRemoveRoot: vi.fn().mockResolvedValue(null),
+      onRemoveRoot: vi.fn().mockResolvedValue(undefined),
       onRetryTrack: vi.fn(),
       onGoToSwipe: vi.fn(),
       onGoToReview: vi.fn(),
@@ -115,5 +118,54 @@ describe('LibraryView', () => {
     void rerender({ ...props, directOnly: true });
     expect(screen.getByText('Deep Cut')).toBeInTheDocument();
     expect(screen.queryByText('Drum Call')).not.toBeInTheDocument();
+  });
+
+  it('opens Folder Manager modal, previews removal, and removes the folder', async () => {
+    const user = userEvent.setup();
+    const preview: ImpactPreview = {
+      title: 'Remove folder "music" from Gordium',
+      affectedTrackCount: 2,
+      affectedTrackNames: ['Deep Cut', 'Drum Call'],
+      affectedChildCount: 0,
+      affectedRuleCount: 0,
+      affectedPinCount: 0,
+      newlyMatchedTrackCount: 0,
+      conflictWarnings: [],
+    };
+    const onPreviewRemoveRoot = vi.fn().mockResolvedValue(preview);
+    const onRemoveRoot = vi.fn().mockResolvedValue(undefined);
+    const onSelectRoot = vi.fn();
+
+    render(LibraryView, {
+      snapshot: makeLibrarySnapshot(),
+      selectedRootId: 'r-1',
+      selectedGenreId: '',
+      directOnly: false,
+      searchQuery: '',
+      isBusy: false,
+      onSelectRoot,
+      onSelectGenre: vi.fn(),
+      onToggleDirectOnly: vi.fn(),
+      onSearchChange: vi.fn(),
+      onImportDialog: vi.fn(),
+      onImportPath: vi.fn(),
+      onRescan: vi.fn(),
+      onPreviewRemoveRoot,
+      onRemoveRoot,
+      onRetryTrack: vi.fn(),
+      onGoToSwipe: vi.fn(),
+      onGoToReview: vi.fn(),
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Folders (1)' }));
+    expect(screen.getByRole('dialog', { name: 'Folder Manager' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(onPreviewRemoveRoot).toHaveBeenCalledWith('r-1');
+    expect(await screen.findByText('Remove folder "music" from Gordium')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Remove folder' }));
+    expect(onRemoveRoot).toHaveBeenCalledWith('r-1');
+    expect(onSelectRoot).toHaveBeenCalledWith('');
   });
 });

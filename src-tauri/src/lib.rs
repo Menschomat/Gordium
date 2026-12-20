@@ -125,6 +125,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::workspace::get_workspace_snapshot,
             commands::workspace::import_folder,
+            commands::workspace::preview_remove_root,
+            commands::workspace::remove_root,
             commands::workspace::rescan_library,
             commands::workspace::retry_track_availability,
             commands::workspace::undo_last_action,
