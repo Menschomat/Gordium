@@ -7,7 +7,10 @@
     applyResolution,
     addTrackSourceLink,
     assignTrackGenre,
+    batchApplyMusicBrainz,
+    batchLookupMusicBrainz,
     cancelConversion,
+    cancelMusicBrainzLookup,
     convertTracksInPlace,
     createGenre,
     deferTrack,
@@ -18,6 +21,7 @@
     getPlayerProfiles,
     getWorkspaceSnapshot,
     importFolder,
+    lookupMusicBrainzTrack,
     mergeGenre,
     moveGenre,
     pickFolderDialog,
@@ -39,10 +43,13 @@
     undoLastAction,
     updateRule,
     updateTrackMetadata,
+    type BatchApplyCandidate,
+    type BatchLookupReport,
     type ConversionPreview,
     type ConversionReport,
     type ConversionTargetFormat,
     type ImpactPreview,
+    type MusicBrainzCandidate,
     type ParsedMetadataSuggestion,
     type PlaybackReportStatus,
     type PlayerProfile,
@@ -399,6 +406,34 @@
     }
   }
 
+  function handleLookupMusicBrainz(
+    query: string,
+    localArtist: string | null,
+    localTitle: string | null,
+    localMix: string | null,
+    localDurationSecs: number | null,
+  ): Promise<MusicBrainzCandidate[] | null> {
+    return runAction(() =>
+      lookupMusicBrainzTrack(query, localArtist, localTitle, localMix, localDurationSecs),
+    );
+  }
+
+  function handleRunBatchLookup(trackIds: string[]): Promise<BatchLookupReport | null> {
+    return runAction(() => batchLookupMusicBrainz(trackIds));
+  }
+
+  async function handleCancelBatchLookup() {
+    await runAction(() => cancelMusicBrainzLookup());
+  }
+
+  async function handleApplyBatchMatches(entries: BatchApplyCandidate[]): Promise<boolean> {
+    const next = await runAction(() => batchApplyMusicBrainz(entries));
+    if (!next) return false;
+    snapshot = next;
+    showStatus(`Applied MusicBrainz matches to ${entries.length} track(s).`);
+    return true;
+  }
+
   async function handleSelectPlayer(playerId: string) {
     selectedPlayerId = playerId;
     if (typeof localStorage !== 'undefined') {
@@ -624,6 +659,10 @@
         onSaveMetadata={handleSaveMetadata}
         onAddSourceLink={handleAddSourceLink}
         onRemoveSourceLink={handleRemoveSourceLink}
+        onLookupMusicBrainz={handleLookupMusicBrainz}
+        onRunBatchLookup={handleRunBatchLookup}
+        onCancelBatchLookup={handleCancelBatchLookup}
+        onApplyBatchMatches={handleApplyBatchMatches}
         activePlayerProfile={playerProfiles.find((p) => p.id === selectedPlayerId) ?? null}
         {compatibilityReports}
         onRecordPlaybackReport={handleRecordPlaybackReport}

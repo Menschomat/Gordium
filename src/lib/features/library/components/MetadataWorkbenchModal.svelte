@@ -2,15 +2,19 @@
   import Copy from 'phosphor-svelte/lib/Copy';
   import LinkSimple from 'phosphor-svelte/lib/LinkSimple';
   import MagicWand from 'phosphor-svelte/lib/MagicWand';
+  import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
   import Plus from 'phosphor-svelte/lib/Plus';
   import Trash from 'phosphor-svelte/lib/Trash';
   import X from 'phosphor-svelte/lib/X';
   import { onMount } from 'svelte';
-  import type {
-    ParsedMetadataSuggestion,
-    ResolvedTrackView,
-    SourceLinkKind,
-    TrackMetadataUpdate,
+  import {
+    formatDuration,
+    type ConfidenceTier,
+    type MusicBrainzCandidate,
+    type ParsedMetadataSuggestion,
+    type ResolvedTrackView,
+    type SourceLinkKind,
+    type TrackMetadataUpdate,
   } from '$lib/features/workspace/api/workspace';
 
   interface Props {
@@ -26,6 +30,13 @@
       label: string | null,
     ) => Promise<boolean>;
     onRemoveSourceLink: (trackId: string, linkId: string) => Promise<void>;
+    onLookupMusicBrainz: (
+      query: string,
+      localArtist: string | null,
+      localTitle: string | null,
+      localMix: string | null,
+      localDurationSecs: number | null,
+    ) => Promise<MusicBrainzCandidate[] | null>;
     onClose: () => void;
   }
 
@@ -36,12 +47,17 @@
     onSaveMetadata,
     onAddSourceLink,
     onRemoveSourceLink,
+    onLookupMusicBrainz,
     onClose,
   }: Props = $props();
 
   let suggestion = $state<ParsedMetadataSuggestion | null>(null);
   let searchQuery = $state('');
   let copiedNote = $state('');
+  let mbCandidates = $state<MusicBrainzCandidate[]>([]);
+  let isSearchingMb = $state(false);
+  let mbSearched = $state(false);
+  let stagedMbLink = $state<MusicBrainzCandidate | null>(null);
 
   // Editable proposed fields
   let draftTitle = $state('');
@@ -144,6 +160,52 @@
     }
   }
 
+  function badgeClass(tier: ConfidenceTier): string {
+    if (tier === 'high') return 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-200';
+    if (tier === 'medium') return 'bg-amber-500/15 text-amber-800 dark:text-amber-200';
+    return 'bg-red-500/15 text-red-800 dark:text-red-200';
+  }
+
+  async function handleSearchMusicBrainz() {
+    if (isSearchingMb || !searchQuery.trim()) return;
+    isSearchingMb = true;
+    mbSearched = false;
+    try {
+      const results = await onLookupMusicBrainz(
+        searchQuery.trim(),
+        draftArtist.trim() || track.artist,
+        draftTitle.trim() || track.title,
+        draftMix.trim() || track.mix,
+        track.durationSecs,
+      );
+      if (results) {
+        mbCandidates = results;
+        mbSearched = true;
+      }
+    } finally {
+      isSearchingMb = false;
+    }
+  }
+
+  function applyCandidateToComparison(cand: MusicBrainzCandidate) {
+    draftTitle = cand.title;
+    draftArtist = cand.artist;
+    if (cand.releaseAlbum) draftAlbum = cand.releaseAlbum;
+    if (cand.year) draftYear = String(cand.year);
+
+    // Checkback safety: default checkboxes to BLANK fields only.
+    applyTitle = !track.title;
+    applyArtist = !track.artist;
+    applyAlbum = !track.releaseAlbum && Boolean(cand.releaseAlbum);
+    applyYear = !track.year && Boolean(cand.year);
+
+    stagedMbLink = cand;
+    linkProvider = 'MusicBrainz';
+    linkUrl = cand.url;
+    linkKind = cand.confidence === 'high' ? 'exact_recording' : 'related_version';
+    linkLabel = `MBID ${cand.mbid}`;
+  }
+
   async function handleSave() {
     const parsedYear = draftYear.trim() ? Number.parseInt(draftYear.trim(), 10) : null;
     const parsedBpm = draftBpm.trim() ? Number.parseFloat(draftBpm.trim()) : null;
@@ -157,6 +219,16 @@
     if (applyYear && parsedYear && Number.isFinite(parsedYear)) update.year = parsedYear;
     if (applyBpm && parsedBpm && Number.isFinite(parsedBpm)) update.bpm = parsedBpm;
     if (applyKey && draftKey.trim()) update.musicalKey = draftKey.trim();
+
+    if (stagedMbLink && !track.sourceLinks.some((l) => l.url === stagedMbLink?.url)) {
+      await onAddSourceLink(
+        track.id,
+        'MusicBrainz',
+        stagedMbLink.url,
+        stagedMbLink.confidence === 'high' ? 'exact_recording' : 'related_version',
+        `MBID ${stagedMbLink.mbid}`,
+      );
+    }
 
     const ok = await onSaveMetadata(track.id, update);
     if (ok) onClose();
@@ -484,6 +556,16 @@
           />
           <button
             type="button"
+            disabled={isBusy || isSearchingMb || !searchQuery.trim()}
+            onclick={() => void handleSearchMusicBrainz()}
+            class="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1.5 font-medium text-white hover:bg-amber-500 disabled:opacity-45"
+            title="Search free MusicBrainz API (1 req/sec)"
+          >
+            <MagnifyingGlass size={13} aria-hidden="true" />
+            {isSearchingMb ? 'Searching…' : 'Lookup MB'}
+          </button>
+          <button
+            type="button"
             onclick={() => void copyText(buildProviderSearchUrl('SoundCloud'), 'SoundCloud URL')}
             class="inline-flex items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1.5 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
             title="Copy SoundCloud search URL"
@@ -510,6 +592,59 @@
             MusicBrainz
           </button>
         </div>
+
+        {#if mbCandidates.length > 0}
+          <ul
+            class="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"
+          >
+            {#each mbCandidates as cand (cand.mbid)}
+              <li class="flex items-start justify-between gap-3 px-3 py-2">
+                <div class="min-w-0 space-y-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
+                      {cand.artist} — {cand.title}
+                    </span>
+                    <span
+                      class={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${badgeClass(cand.confidence)}`}
+                    >
+                      {cand.confidence} ({cand.confidenceScore}%)
+                    </span>
+                  </div>
+                  <div class="text-[11px] text-neutral-500 tabular-nums">
+                    {cand.releaseAlbum ?? 'Unknown release'}
+                    {cand.year ? ` (${cand.year})` : ''}
+                    · {cand.durationSecs ? formatDuration(cand.durationSecs) : 'Duration unknown'}
+                  </div>
+                  <div class="flex flex-wrap gap-1 text-[10px]">
+                    {#each cand.reasons as reason, ri (ri)}
+                      <span
+                        class="rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-800 dark:text-emerald-200"
+                      >
+                        {reason}
+                      </span>
+                    {/each}
+                    {#each cand.warnings as warning, wi (wi)}
+                      <span
+                        class="rounded bg-amber-500/10 px-1.5 py-0.5 text-amber-800 dark:text-amber-200"
+                      >
+                        {warning}
+                      </span>
+                    {/each}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onclick={() => applyCandidateToComparison(cand)}
+                  class="shrink-0 rounded-md border border-neutral-300 px-2.5 py-1 text-[11px] font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                >
+                  Review
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {:else if mbSearched}
+          <p class="text-[11px] text-neutral-500">No matching MusicBrainz recordings found.</p>
+        {/if}
 
         <form onsubmit={(e) => void handleAddLink(e)} class="flex flex-wrap items-center gap-2">
           <select

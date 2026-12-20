@@ -16,11 +16,14 @@
     formatBytes,
     formatDuration,
     formatSampleRate,
+    type BatchApplyCandidate,
+    type BatchLookupReport,
     type ConversionPreview,
     type ConversionReport,
     type ConversionTargetFormat,
     type GenreView,
     type ImpactPreview,
+    type MusicBrainzCandidate,
     type ParsedMetadataSuggestion,
     type PlaybackReportStatus,
     type PlayerProfile,
@@ -35,6 +38,7 @@
     genreDisplayLabel,
     trackDisplayTitle,
   } from '$lib/features/workspace/state/helpers';
+  import BatchMetadataModal from './BatchMetadataModal.svelte';
   import ConvertFormatModal from './ConvertFormatModal.svelte';
   import FolderManagerModal from './FolderManagerModal.svelte';
   import MetadataWorkbenchModal from './MetadataWorkbenchModal.svelte';
@@ -78,6 +82,16 @@
       label: string | null,
     ) => Promise<boolean>;
     onRemoveSourceLink: (trackId: string, linkId: string) => Promise<void>;
+    onLookupMusicBrainz: (
+      query: string,
+      localArtist: string | null,
+      localTitle: string | null,
+      localMix: string | null,
+      localDurationSecs: number | null,
+    ) => Promise<MusicBrainzCandidate[] | null>;
+    onRunBatchLookup: (trackIds: string[]) => Promise<BatchLookupReport | null>;
+    onCancelBatchLookup: () => Promise<void>;
+    onApplyBatchMatches: (entries: BatchApplyCandidate[]) => Promise<boolean>;
     activePlayerProfile: PlayerProfile | null;
     compatibilityReports: TrackCompatibilityReport[];
     onRecordPlaybackReport: (
@@ -137,6 +151,10 @@
     onSaveMetadata,
     onAddSourceLink,
     onRemoveSourceLink,
+    onLookupMusicBrainz,
+    onRunBatchLookup,
+    onCancelBatchLookup,
+    onApplyBatchMatches,
     activePlayerProfile,
     compatibilityReports,
     onRecordPlaybackReport,
@@ -147,6 +165,7 @@
   let showFolderManager = $state(false);
   let convertTrackIds = $state<string[] | null>(null);
   let metadataTrackId = $state<string | null>(null);
+  let batchMbTrackIds = $state<string[] | null>(null);
 
   let selectedFolderPath = $state('');
   let quickFilter = $state<QuickFilter>('all');
@@ -615,6 +634,17 @@
     {/if}
 
     <div class="ml-auto flex items-center gap-2">
+      {#if selectedIds.size > 0}
+        <button
+          type="button"
+          disabled={isBusy}
+          onclick={() => (batchMbTrackIds = [...selectedIds])}
+          class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+          title="Look up selected tracks on MusicBrainz"
+        >
+          Match {selectedIds.size} on MB
+        </button>
+      {/if}
       {#if selectedLockedIds.length > 0}
         <button
           type="button"
@@ -1476,6 +1506,18 @@
     {onSaveMetadata}
     {onAddSourceLink}
     {onRemoveSourceLink}
+    {onLookupMusicBrainz}
     onClose={() => (metadataTrackId = null)}
+  />
+{/if}
+
+{#if batchMbTrackIds !== null}
+  <BatchMetadataModal
+    trackIds={batchMbTrackIds}
+    {isBusy}
+    {onRunBatchLookup}
+    {onCancelBatchLookup}
+    {onApplyBatchMatches}
+    onClose={() => (batchMbTrackIds = null)}
   />
 {/if}

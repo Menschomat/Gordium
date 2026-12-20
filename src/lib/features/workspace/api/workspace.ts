@@ -542,6 +542,84 @@ export function recordPlaybackReport(
   });
 }
 
+export type ConfidenceTier = 'high' | 'medium' | 'low';
+
+export interface MusicBrainzCandidate {
+  mbid: string;
+  url: string;
+  title: string;
+  artist: string;
+  releaseAlbum: string | null;
+  year: number | null;
+  durationSecs: number | null;
+  mbScore: number;
+  confidenceScore: number;
+  confidence: ConfidenceTier;
+  reasons: string[];
+  warnings: string[];
+  genreTags: string[];
+}
+
+export interface BatchLookupItem {
+  trackId: string;
+  filename: string;
+  query: string;
+  candidates: MusicBrainzCandidate[];
+  error: string | null;
+  canceled: boolean;
+}
+
+export interface BatchLookupReport {
+  totalRequested: number;
+  processed: number;
+  highCount: number;
+  mediumCount: number;
+  lowCount: number;
+  noMatchCount: number;
+  errorCount: number;
+  wasCanceled: boolean;
+  items: BatchLookupItem[];
+}
+
+export interface BatchApplyCandidate {
+  trackId: string;
+  mbid: string;
+  title: string;
+  artist: string;
+  releaseAlbum: string | null;
+  year: number | null;
+  url: string;
+  fillBlanksOnly: boolean;
+}
+
+export function lookupMusicBrainzTrack(
+  query: string,
+  localArtist: string | null,
+  localTitle: string | null,
+  localMix: string | null,
+  localDurationSecs: number | null,
+): Promise<MusicBrainzCandidate[]> {
+  return invoke<MusicBrainzCandidate[]>('lookup_musicbrainz_track', {
+    query,
+    localArtist,
+    localTitle,
+    localMix,
+    localDurationSecs,
+  });
+}
+
+export function batchLookupMusicBrainz(trackIds: string[]): Promise<BatchLookupReport> {
+  return invoke<BatchLookupReport>('batch_lookup_musicbrainz', { trackIds });
+}
+
+export function cancelMusicBrainzLookup(): Promise<void> {
+  return invoke<void>('cancel_musicbrainz_lookup');
+}
+
+export function batchApplyMusicBrainz(entries: BatchApplyCandidate[]): Promise<WorkspaceSnapshot> {
+  return invoke<WorkspaceSnapshot>('batch_apply_musicbrainz', { entries });
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;

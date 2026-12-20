@@ -2037,6 +2037,105 @@ impl LibraryStore {
         Ok(Self::build_snapshot(&inner))
     }
 
+    pub fn get_tracks_by_ids(&self, track_ids: &[String]) -> Result<Vec<TrackRecord>, String> {
+        let inner = self.lock()?;
+        let id_set: HashSet<&str> = track_ids.iter().map(String::as_str).collect();
+        Ok(inner
+            .state
+            .tracks
+            .iter()
+            .filter(|t| id_set.contains(t.id.as_str()))
+            .cloned()
+            .collect())
+    }
+
+    pub fn batch_apply_musicbrainz(
+        &self,
+        entries: Vec<super::musicbrainz::BatchApplyCandidate>,
+    ) -> Result<WorkspaceSnapshot, String> {
+        if entries.is_empty() {
+            return Err("No candidates selected to apply.".to_owned());
+        }
+        let mut inner = self.lock()?;
+        let before = inner.state.clone();
+        let mut applied_count = 0usize;
+
+        for entry in entries {
+            let Some(track) = inner
+                .state
+                .tracks
+                .iter_mut()
+                .find(|t| t.id == entry.track_id)
+            else {
+                continue;
+            };
+
+            let fill = entry.fill_blanks_only;
+            let title_trim = entry.title.trim();
+            let artist_trim = entry.artist.trim();
+            if (!fill || track.title.as_deref().unwrap_or("").is_empty()) && !title_trim.is_empty()
+            {
+                track.title = Some(title_trim.to_owned());
+            }
+            if (!fill || track.artist.as_deref().unwrap_or("").is_empty())
+                && !artist_trim.is_empty()
+            {
+                track.artist = Some(artist_trim.to_owned());
+            }
+            if let Some(ref album) = entry.release_album {
+                let alb = album.trim();
+                if (!fill || track.release_album.as_deref().unwrap_or("").is_empty())
+                    && !alb.is_empty()
+                {
+                    track.release_album = Some(alb.to_owned());
+                }
+            }
+            if let Some(y) = entry.year.filter(|&v| (1900..=2100).contains(&v))
+                && (!fill || track.year.is_none())
+            {
+                track.year = Some(y);
+            }
+
+            // Attach MusicBrainz exact_recording link if not already present.
+            if let Ok(link) = build_source_link(
+                "MusicBrainz",
+                &entry.url,
+                SourceLinkKind::ExactRecording,
+                Some(format!("MBID {}", entry.mbid)),
+            ) && !track.source_links.iter().any(|l| l.url == link.url)
+            {
+                track.source_links.push(link);
+            }
+
+            // Write approved fields directly in place for unlocked standard formats only.
+            if is_id3_standard_format(&track.format)
+                && track.availability == TrackAvailability::Available
+            {
+                let p = Path::new(&track.canonical_path);
+                if p.exists() {
+                    let _ = write_metadata_to_file(
+                        p,
+                        track.title.as_deref(),
+                        track.artist.as_deref(),
+                        track.release_album.as_deref(),
+                        track.year,
+                    );
+                }
+            }
+            applied_count += 1;
+        }
+
+        Self::commit(
+            &mut inner,
+            Some(format!(
+                "Apply MusicBrainz match to {applied_count} track(s)"
+            )),
+            Vec::new(),
+            before,
+        )?;
+        Ok(Self::build_snapshot(&inner))
+    }
+
     pub fn set_pinned_genres(&self, genre_ids: Vec<String>) -> Result<WorkspaceSnapshot, String> {
         let mut inner = self.lock()?;
         let valid_ids: HashSet<&str> = inner.state.genres.iter().map(|g| g.id.as_str()).collect();

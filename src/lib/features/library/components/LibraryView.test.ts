@@ -137,6 +137,10 @@ function defaultConvertProps() {
     onSaveMetadata: vi.fn().mockResolvedValue(true),
     onAddSourceLink: vi.fn().mockResolvedValue(true),
     onRemoveSourceLink: vi.fn().mockResolvedValue(undefined),
+    onLookupMusicBrainz: vi.fn().mockResolvedValue([]),
+    onRunBatchLookup: vi.fn().mockResolvedValue(null),
+    onCancelBatchLookup: vi.fn().mockResolvedValue(undefined),
+    onApplyBatchMatches: vi.fn().mockResolvedValue(true),
     activePlayerProfile: null,
     compatibilityReports: [],
     onRecordPlaybackReport: vi.fn().mockResolvedValue(undefined),
@@ -355,6 +359,10 @@ describe('LibraryView', () => {
       onSaveMetadata: vi.fn().mockResolvedValue(true),
       onAddSourceLink: vi.fn().mockResolvedValue(true),
       onRemoveSourceLink: vi.fn().mockResolvedValue(undefined),
+      onLookupMusicBrainz: vi.fn().mockResolvedValue([]),
+      onRunBatchLookup: vi.fn().mockResolvedValue(null),
+      onCancelBatchLookup: vi.fn().mockResolvedValue(undefined),
+      onApplyBatchMatches: vi.fn().mockResolvedValue(true),
       activePlayerProfile: null,
       compatibilityReports: [],
       onRecordPlaybackReport: vi.fn().mockResolvedValue(undefined),
@@ -460,5 +468,114 @@ describe('LibraryView', () => {
     expect(onSaveMetadata).toHaveBeenCalledWith('t-house', {
       mix: 'Extended Edit',
     });
+  });
+
+  it('opens Batch MusicBrainz Lookup and pre-checks only High confidence matches', async () => {
+    const user = userEvent.setup();
+    const onRunBatchLookup = vi.fn().mockResolvedValue({
+      totalRequested: 2,
+      processed: 2,
+      highCount: 1,
+      mediumCount: 0,
+      lowCount: 1,
+      noMatchCount: 0,
+      errorCount: 0,
+      wasCanceled: false,
+      items: [
+        {
+          trackId: 't-house',
+          filename: 'deep.aiff',
+          query: 'DJ A Deep Cut',
+          candidates: [
+            {
+              mbid: 'mbid-1',
+              url: 'https://musicbrainz.org/recording/mbid-1',
+              title: 'Deep Cut',
+              artist: 'DJ A',
+              releaseAlbum: 'House EP',
+              year: 2024,
+              durationSecs: 180,
+              mbScore: 99,
+              confidenceScore: 92,
+              confidence: 'high',
+              reasons: ['Title exact match', 'Duration ±0.2s'],
+              warnings: [],
+              genreTags: ['house'],
+            },
+          ],
+          error: null,
+          canceled: false,
+        },
+        {
+          trackId: 't-afro',
+          filename: 'afro.mp3',
+          query: 'DJ B Drum Call',
+          candidates: [
+            {
+              mbid: 'mbid-2',
+              url: 'https://musicbrainz.org/recording/mbid-2',
+              title: 'Drum Call (Radio Edit)',
+              artist: 'DJ B',
+              releaseAlbum: null,
+              year: null,
+              durationSecs: 120,
+              mbScore: 70,
+              confidenceScore: 30,
+              confidence: 'low',
+              reasons: [],
+              warnings: ['Duration mismatch (±80s)'],
+              genreTags: [],
+            },
+          ],
+          error: null,
+          canceled: false,
+        },
+      ],
+    });
+    const onApplyBatchMatches = vi.fn().mockResolvedValue(true);
+
+    render(LibraryView, {
+      snapshot: makeLibrarySnapshot(),
+      selectedRootId: '',
+      selectedGenreId: '',
+      directOnly: false,
+      searchQuery: '',
+      isBusy: false,
+      onSelectRoot: vi.fn(),
+      onSelectGenre: vi.fn(),
+      onToggleDirectOnly: vi.fn(),
+      onSearchChange: vi.fn(),
+      onImportDialog: vi.fn(),
+      onImportPath: vi.fn(),
+      onRescan: vi.fn(),
+      onPreviewRemoveRoot: vi.fn().mockResolvedValue(null),
+      onRemoveRoot: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn(),
+      onGoToSwipe: vi.fn(),
+      onGoToReview: vi.fn(),
+      ...defaultConvertProps(),
+      onRunBatchLookup,
+      onApplyBatchMatches,
+    });
+
+    await user.click(screen.getByLabelText('Select all visible tracks'));
+    await user.click(screen.getByRole('button', { name: 'Match 2 on MB' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Batch MusicBrainz Lookup' }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Start lookup (2 tracks)' }));
+    expect(onRunBatchLookup).toHaveBeenCalledWith(['t-house', 't-afro']);
+
+    // Only the High confidence row is pre-checked!
+    expect(await screen.findByRole('button', { name: 'Apply 1 match' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Apply 1 match' }));
+    expect(onApplyBatchMatches).toHaveBeenCalledWith([
+      expect.objectContaining({
+        trackId: 't-house',
+        mbid: 'mbid-1',
+        fillBlanksOnly: true,
+      }),
+    ]);
   });
 });

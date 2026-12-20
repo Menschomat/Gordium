@@ -977,3 +977,109 @@ fn acceptance_p1_p2_player_profiles_verdicts_and_deck_observations() {
         PlaybackReportStatus::FailedToLoad
     );
 }
+
+#[test]
+fn musicbrainz_parser_confidence_scoring_and_batch_apply() {
+    use super::musicbrainz::{BatchApplyCandidate, ConfidenceTier, parse_musicbrainz_response};
+
+    let sample_json = r#"{
+      "recordings": [
+        {
+          "id": "mbid-exact",
+          "title": "Night Drive (Extended Mix)",
+          "score": 100,
+          "length": 362000,
+          "artist-credit": [{ "name": "DJ Solar" }],
+          "releases": [{ "title": "Midnight EP", "date": "2024-05-10" }],
+          "tags": [{ "name": "house", "count": 5 }]
+        },
+        {
+          "id": "mbid-radio",
+          "title": "Night Drive (Radio Edit)",
+          "score": 95,
+          "length": 195000,
+          "artist-credit": [{ "name": "DJ Solar" }],
+          "releases": [{ "title": "Midnight Single", "date": "2024-05-10" }],
+          "tags": []
+        },
+        {
+          "id": "mbid-nodur",
+          "title": "Night Drive (Extended Mix)",
+          "score": 80,
+          "artist-credit": [{ "name": "DJ Solar" }],
+          "releases": [],
+          "tags": []
+        }
+      ]
+    }"#;
+
+    let candidates = parse_musicbrainz_response(
+        sample_json,
+        Some("DJ Solar"),
+        Some("Night Drive (Extended Mix)"),
+        Some("Extended Mix"),
+        Some(361.5),
+    )
+    .unwrap();
+
+    assert_eq!(candidates.len(), 3);
+    assert_eq!(candidates[0].mbid, "mbid-exact");
+    assert_eq!(candidates[0].confidence, ConfidenceTier::High);
+    assert_eq!(candidates[0].year, Some(2024));
+    assert_eq!(candidates[0].genre_tags, vec!["house".to_owned()]);
+
+    // Radio edit penalized for both mix mismatch and duration mismatch -> Low.
+    let radio = candidates.iter().find(|c| c.mbid == "mbid-radio").unwrap();
+    assert_eq!(radio.confidence, ConfidenceTier::Low);
+    assert!(radio.warnings.iter().any(|w| w.contains("Mix")));
+    assert!(radio.warnings.iter().any(|w| w.contains("Duration")));
+
+    // Missing duration explicitly marked unknown (never treated as a match).
+    let nodur = candidates.iter().find(|c| c.mbid == "mbid-nodur").unwrap();
+    assert!(
+        nodur
+            .warnings
+            .iter()
+            .any(|w| w.contains("Duration unknown"))
+    );
+
+    // Test batch_apply_musicbrainz with fill_blanks_only + undo.
+    let suite = build_fixture_suite();
+    let store = LibraryStore::open(suite.state_path.clone()).unwrap();
+    let (_, snap) = store
+        .import_root(suite.parent_root.to_str().unwrap())
+        .unwrap();
+    let aiff = snap
+        .tracks
+        .iter()
+        .find(|t| t.filename == "untagged_a.aiff")
+        .unwrap()
+        .clone();
+
+    let after_apply = store
+        .batch_apply_musicbrainz(vec![BatchApplyCandidate {
+            track_id: aiff.id.clone(),
+            mbid: "mbid-exact".to_owned(),
+            title: "Night Drive (Extended Mix)".to_owned(),
+            artist: "DJ Solar".to_owned(),
+            release_album: Some("Midnight EP".to_owned()),
+            year: Some(2024),
+            url: "https://musicbrainz.org/recording/mbid-exact".to_owned(),
+            fill_blanks_only: true,
+        }])
+        .unwrap();
+    let updated = after_apply.tracks.iter().find(|t| t.id == aiff.id).unwrap();
+    assert_eq!(updated.artist.as_deref(), Some("DJ Solar"));
+    assert_eq!(updated.year, Some(2024));
+    assert_eq!(updated.source_links.len(), 1);
+
+    let after_undo = store.undo().unwrap();
+    let reverted = after_undo
+        .snapshot
+        .tracks
+        .iter()
+        .find(|t| t.id == aiff.id)
+        .unwrap();
+    assert_eq!(reverted.artist, None);
+    assert!(reverted.source_links.is_empty());
+}

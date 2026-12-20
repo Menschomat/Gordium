@@ -27,9 +27,11 @@ pub fn run() {
             let stream_server = AudioStreamServer::start(Arc::clone(&store))?;
             let convert_cancel =
                 commands::convert::ConvertCancelFlag(Arc::new(AtomicBool::new(false)));
+            let mb_cancel = commands::metadata::MbCancelFlag(Arc::new(AtomicBool::new(false)));
             app.manage(store);
             app.manage(stream_server);
             app.manage(convert_cancel);
+            app.manage(mb_cancel);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -66,6 +68,10 @@ pub fn run() {
             commands::metadata::update_track_metadata,
             commands::metadata::add_track_source_link,
             commands::metadata::remove_track_source_link,
+            commands::metadata::lookup_musicbrainz_track,
+            commands::metadata::batch_lookup_musicbrainz,
+            commands::metadata::cancel_musicbrainz_lookup,
+            commands::metadata::batch_apply_musicbrainz,
             commands::players::get_player_profiles,
             commands::players::evaluate_player_compatibility,
             commands::players::record_playback_report,

@@ -2,6 +2,7 @@ pub mod audio;
 pub mod convert;
 pub mod metadata;
 pub mod model;
+pub mod musicbrainz;
 pub mod players;
 pub mod resolution;
 pub mod store;
