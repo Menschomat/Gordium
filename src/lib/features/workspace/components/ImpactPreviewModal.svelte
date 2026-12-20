@@ -71,7 +71,7 @@
         <ul
           class="mt-1.5 max-h-36 space-y-1 overflow-y-auto rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-700 dark:border-neutral-800 dark:text-neutral-300"
         >
-          {#each preview.affectedTrackNames as name (name)}
+          {#each preview.affectedTrackNames as name, i (i)}
             <li class="truncate">{name}</li>
           {/each}
           {#if preview.affectedTrackCount > preview.affectedTrackNames.length}
@@ -88,7 +88,7 @@
         role="alert"
         class="mt-4 space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-200"
       >
-        {#each preview.conflictWarnings as warning (warning)}
+        {#each preview.conflictWarnings as warning, i (i)}
           <p>{warning}</p>
         {/each}
       </div>

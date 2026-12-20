@@ -186,4 +186,44 @@ describe('GenreManagerView', () => {
     await user.click(screen.getByRole('button', { name: 'Add & assign' }));
     expect(onApplyResolution).toHaveBeenCalledTimes(1);
   });
+
+  it('renders impact preview modal cleanly when affected tracks share duplicate titles', async () => {
+    const user = userEvent.setup();
+    const preview: ImpactPreview = {
+      title: 'Add "Techno" as top-level genre and assign',
+      affectedTrackCount: 2,
+      affectedTrackNames: ['My Body Rocks The Rhythm', 'My Body Rocks The Rhythm'],
+      affectedChildCount: 0,
+      affectedRuleCount: 0,
+      affectedPinCount: 0,
+      newlyMatchedTrackCount: 0,
+      conflictWarnings: [],
+    };
+    const onPreviewResolution = vi.fn().mockResolvedValue(preview);
+
+    render(GenreManagerView, {
+      snapshot: makeAfroHouseSnapshot(),
+      isBusy: false,
+      onSeedExamples: vi.fn(),
+      onCreateGenre: vi.fn().mockResolvedValue(undefined),
+      onRenameGenre: vi.fn().mockResolvedValue(undefined),
+      onMoveGenre: vi.fn().mockResolvedValue(undefined),
+      onPreviewMerge: vi.fn().mockResolvedValue(null),
+      onMergeGenre: vi.fn().mockResolvedValue(undefined),
+      onPreviewDelete: vi.fn().mockResolvedValue(null),
+      onDeleteGenre: vi.fn().mockResolvedValue(undefined),
+      onPreviewResolution,
+      onApplyResolution: vi.fn().mockResolvedValue(undefined),
+      onUpdateRule: vi.fn().mockResolvedValue(undefined),
+      onDeleteRule: vi.fn().mockResolvedValue(undefined),
+      onInspectGenreInLibrary: vi.fn(),
+      onGoToSwipe: vi.fn(),
+    });
+
+    await user.click(screen.getByRole('tab', { name: /Review queue/i }));
+    await user.click(screen.getByRole('button', { name: 'Preview & add' }));
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getAllByText('My Body Rocks The Rhythm')).toHaveLength(2);
+  });
 });
