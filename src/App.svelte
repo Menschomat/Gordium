@@ -51,6 +51,15 @@
   let librarySearch = $state('');
   let swipeMode = $state<SwipeMode>('fresh');
 
+  const playableFreshCount = $derived(
+    snapshot.tracks.filter(
+      (t) =>
+        t.resolution.kind === 'missing' &&
+        !t.swipeDeferred &&
+        t.availability.status === 'available',
+    ).length,
+  );
+
   function showStatus(message: string) {
     statusMessage = message;
     errorMessage = '';
@@ -319,7 +328,11 @@
           Genre Manager
           {#if snapshot.reviewGroups.length > 0}
             <span
-              class="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 tabular-nums dark:text-amber-200"
+              class={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                activeTab === 'genres'
+                  ? 'bg-amber-500/25 text-amber-900'
+                  : 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
+              }`}
             >
               {snapshot.reviewGroups.length}
             </span>
@@ -337,11 +350,15 @@
           }`}
         >
           Genre Swipe
-          {#if snapshot.counts.missingFresh > 0}
+          {#if playableFreshCount > 0}
             <span
-              class="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 tabular-nums dark:text-amber-200"
+              class={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                activeTab === 'swipe'
+                  ? 'bg-amber-500/25 text-amber-900'
+                  : 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
+              }`}
             >
-              {snapshot.counts.missingFresh}
+              {playableFreshCount}
             </span>
           {/if}
         </button>
