@@ -25,7 +25,7 @@ pub fn is_supported_audio_extension(path: &Path) -> bool {
     };
     matches!(
         ext.to_ascii_lowercase().as_str(),
-        "wav" | "mp3" | "aiff" | "aif" | "flac" | "m4a"
+        "wav" | "mp3" | "aiff" | "aif" | "flac" | "m4a" | "aac"
     )
 }
 
@@ -41,6 +41,7 @@ pub fn format_label_for_path(path: &Path) -> String {
         Some("aiff") | Some("aif") => "AIFF".to_owned(),
         Some("flac") => "FLAC".to_owned(),
         Some("m4a") => "M4A".to_owned(),
+        Some("aac") => "AAC".to_owned(),
         Some(other) => other.to_ascii_uppercase(),
         None => "AUDIO".to_owned(),
     }
@@ -58,6 +59,7 @@ pub fn content_type_for_path(path: &Path) -> &'static str {
         Some("aiff") | Some("aif") => "audio/aiff",
         Some("flac") => "audio/flac",
         Some("m4a") => "audio/mp4",
+        Some("aac") => "audio/aac",
         _ => "application/octet-stream",
     }
 }
