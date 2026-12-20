@@ -559,7 +559,7 @@ describe('LibraryView', () => {
     });
 
     await user.click(screen.getByLabelText('Select all visible tracks'));
-    await user.click(screen.getByRole('button', { name: 'Match 2 on MB' }));
+    await user.click(screen.getByRole('button', { name: 'Match 2 on MusicBrainz' }));
     expect(
       await screen.findByRole('dialog', { name: 'Batch MusicBrainz Lookup' }),
     ).toBeInTheDocument();

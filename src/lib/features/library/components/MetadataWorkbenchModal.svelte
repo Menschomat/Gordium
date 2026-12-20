@@ -562,7 +562,7 @@
             title="Search free MusicBrainz API (1 req/sec)"
           >
             <MagnifyingGlass size={13} aria-hidden="true" />
-            {isSearchingMb ? 'Searching…' : 'Lookup MB'}
+            {isSearchingMb ? 'Searching…' : 'Lookup MusicBrainz'}
           </button>
           <button
             type="button"

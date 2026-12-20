@@ -642,7 +642,7 @@
           class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
           title="Look up selected tracks on MusicBrainz"
         >
-          Match {selectedIds.size} on MB
+          Match {selectedIds.size} on MusicBrainz
         </button>
       {/if}
       {#if selectedLockedIds.length > 0}
