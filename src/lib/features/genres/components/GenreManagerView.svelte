@@ -203,11 +203,38 @@
     newGenreParentId = '';
   }
 
-  async function handleRenameSubmit(genreId: string) {
+  function handleRenameSubmit(genreId: string) {
     const next = renameDraft.trim();
     if (!next) return;
-    await onRenameGenre(genreId, next);
-    renamingId = null;
+    const genre = genreById.get(genreId);
+    if (!genre || genre.name === next) {
+      renamingId = null;
+      return;
+    }
+    const affectedTracks = snapshot.tracks.filter((t) => t.approvedGenreId === genreId);
+    const warnings: string[] = [];
+    if (affectedTracks.length > 0) {
+      warnings.push(
+        `Embedded ID3/standard genre tags on ${affectedTracks.length} approved track(s) will be updated in place to "${next}" (reversible with Undo).`,
+      );
+    }
+    pendingModal = {
+      preview: {
+        title: `Rename "${genre.name}" to "${next}"`,
+        affectedTrackCount: affectedTracks.length,
+        affectedTrackNames: affectedTracks.slice(0, 12).map((t) => t.title ?? t.filename),
+        affectedChildCount: 0,
+        affectedRuleCount: 0,
+        affectedPinCount: 0,
+        newlyMatchedTrackCount: 0,
+        conflictWarnings: warnings,
+      },
+      confirmLabel: 'Rename & update tags',
+      execute: async () => {
+        await onRenameGenre(genreId, next);
+        renamingId = null;
+      },
+    };
   }
 
   async function handleMoveSubmit(genreId: string) {
