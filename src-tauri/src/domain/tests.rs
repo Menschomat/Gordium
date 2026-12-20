@@ -1,9 +1,12 @@
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 use uuid::Uuid;
 
+use super::audio::read_track_metadata;
+use super::convert::{ConversionItemStatus, ConversionTargetFormat};
 use super::model::{
     EffectiveResolution, ResolutionAction, ResolutionRequest, RuleKind, TrackAvailability,
 };
@@ -36,16 +39,16 @@ fn build_fixture_suite() -> TestSuite {
     let child_root = parent_root.join("crate_b");
     let state_path = base.join("state").join("gordium-state.json");
 
-    // Repeated filename across two folders with distinct recordings.
-    let dup_a = parent_root.join("track.wav");
-    write_wav(&dup_a, 1.5, 220.0, 22_050);
-    tag_audio_file(&dup_a, Some("Alpha Cut"), Some("DJ A"), &["House"], false);
+    // Repeated filename across two folders with distinct recordings (AIFF = ID3 standard).
+    let dup_a = parent_root.join("track.aiff");
+    write_aiff(&dup_a, 1.5, 220.0, 22_050);
+    tag_audio_file(&dup_a, Some("Alpha Cut"), Some("DJ A"), &["House"], true);
 
-    let dup_b = child_root.join("track.wav");
-    write_wav(&dup_b, 1.8, 330.0, 22_050);
-    tag_audio_file(&dup_b, Some("Beta Cut"), Some("DJ B"), &["hOuSe"], false);
+    let dup_b = child_root.join("track.aiff");
+    write_aiff(&dup_b, 1.8, 330.0, 22_050);
+    tag_audio_file(&dup_b, Some("Beta Cut"), Some("DJ B"), &["hOuSe"], true);
 
-    // Two Afro House files.
+    // Two Afro House AIFF files.
     let afro_1 = parent_root.join("afro_1.aiff");
     write_aiff(&afro_1, 1.5, 260.0, 22_050);
     tag_audio_file(
@@ -56,39 +59,44 @@ fn build_fixture_suite() -> TestSuite {
         true,
     );
 
-    let afro_2 = child_root.join("afro_2.wav");
-    write_wav(&afro_2, 1.5, 290.0, 22_050);
-    tag_audio_file(
-        &afro_2,
-        Some("Savanna"),
-        Some("Koa"),
-        &["Afro House"],
-        false,
-    );
+    let afro_2 = child_root.join("afro_2.aiff");
+    write_aiff(&afro_2, 1.5, 290.0, 22_050);
+    tag_audio_file(&afro_2, Some("Savanna"), Some("Koa"), &["Afro House"], true);
 
-    // Ambiguous multi-value tag.
-    let multi = parent_root.join("multi.wav");
-    write_wav(&multi, 1.2, 400.0, 22_050);
+    // Ambiguous multi-value tag (AIFF).
+    let multi = parent_root.join("multi.aiff");
+    write_aiff(&multi, 1.2, 400.0, 22_050);
     tag_audio_file(
         &multi,
         Some("Hybrid"),
         Some("Dual"),
         &["House", "Techno"],
-        false,
+        true,
     );
 
-    // Three untagged playable tracks A/B/C.
-    let untagged_a = parent_root.join("untagged_a.wav");
-    write_wav(&untagged_a, 2.5, 180.0, 22_050);
+    // Three untagged playable AIFF tracks A/B/C.
+    let untagged_a = parent_root.join("untagged_a.aiff");
+    write_aiff(&untagged_a, 2.5, 180.0, 22_050);
 
     let untagged_b = child_root.join("untagged_b.aiff");
     write_aiff(&untagged_b, 1.0, 210.0, 22_050);
 
-    let untagged_c = parent_root.join("untagged_c.wav");
-    write_wav(&untagged_c, 2.0, 240.0, 22_050);
+    let untagged_c = parent_root.join("untagged_c.aiff");
+    write_aiff(&untagged_c, 2.0, 240.0, 22_050);
+
+    // Non-ID3-standard WAV with non-standard embedded genre tag (locked until converted).
+    let locked_wav = parent_root.join("legacy_track.wav");
+    write_wav(&locked_wav, 1.5, 250.0, 22_050);
+    tag_audio_file(
+        &locked_wav,
+        Some("Legacy Cut"),
+        Some("Old Rig"),
+        &["Deep House"],
+        false,
+    );
 
     // Broken file.
-    let broken = parent_root.join("broken.wav");
+    let broken = parent_root.join("broken.aiff");
     fs::write(&broken, b"not a valid audio file at all").unwrap();
 
     let mut baseline_hashes = HashMap::new();
@@ -101,6 +109,7 @@ fn build_fixture_suite() -> TestSuite {
         &untagged_a,
         &untagged_b,
         &untagged_c,
+        &locked_wav,
         &broken,
     ] {
         baseline_hashes.insert(path.clone(), sha256_file(path));
@@ -115,21 +124,8 @@ fn build_fixture_suite() -> TestSuite {
     }
 }
 
-impl TestSuite {
-    fn assert_originals_unchanged(&self) {
-        for (path, expected) in &self.baseline_hashes {
-            assert_eq!(
-                &sha256_file(path),
-                expected,
-                "Original file modified: {}",
-                path.display()
-            );
-        }
-    }
-}
-
 #[test]
-fn acceptance_g1_g2_import_overlap_group_resolve_undo_rescan() {
+fn acceptance_g1_g2_import_overlap_group_resolve_writes_id3_and_undo_restores() {
     let suite = build_fixture_suite();
     let store = LibraryStore::open(suite.state_path.clone()).unwrap();
 
@@ -146,16 +142,17 @@ fn acceptance_g1_g2_import_overlap_group_resolve_undo_rescan() {
         child_summary.added, 0,
         "Overlapping root must not duplicate tracks"
     );
-    assert_eq!(snap.counts.total, 9);
+    assert_eq!(snap.counts.total, 10);
     assert_eq!(snap.counts.unreadable, 1);
+    assert_eq!(snap.counts.locked_format, 1);
 
     // Same filename in different folders remain distinct.
-    let track_wav_count = snap
+    let track_aiff_count = snap
         .tracks
         .iter()
-        .filter(|t| t.filename == "track.wav")
+        .filter(|t| t.filename == "track.aiff")
         .count();
-    assert_eq!(track_wav_count, 2);
+    assert_eq!(track_aiff_count, 2);
 
     // Case variant "hOuSe" matches House automatically.
     let house_view = snap.genres.iter().find(|g| g.id == house.id).unwrap();
@@ -166,7 +163,7 @@ fn acceptance_g1_g2_import_overlap_group_resolve_undo_rescan() {
     let multi_track = snap
         .tracks
         .iter()
-        .find(|t| t.filename == "multi.wav")
+        .find(|t| t.filename == "multi.aiff")
         .unwrap();
     assert!(matches!(
         multi_track.resolution,
@@ -182,7 +179,7 @@ fn acceptance_g1_g2_import_overlap_group_resolve_undo_rescan() {
     assert_eq!(afro_group.count, 2);
     assert!(afro_group.suggested_parent_ids.contains(&house.id));
 
-    // Add Afro House under House.
+    // Add Afro House under House — writes "Afro House" in place.
     let req_add = ResolutionRequest {
         group_key: afro_group.key.clone(),
         track_ids: afro_group.track_ids.clone(),
@@ -204,7 +201,7 @@ fn acceptance_g1_g2_import_overlap_group_resolve_undo_rescan() {
     assert_eq!(house_after_add.direct_count, 2);
     assert_eq!(house_after_add.inclusive_count, 4);
 
-    // Undo and assign both to House instead.
+    // Undo and assign both to House instead — writes "House" directly into embedded ID3v2 tags.
     let undo_res = store.undo().unwrap();
     assert_eq!(undo_res.snapshot.counts.unrecognized, 3);
     let req_assign = ResolutionRequest {
@@ -222,15 +219,24 @@ fn acceptance_g1_g2_import_overlap_group_resolve_undo_rescan() {
         .find(|g| g.id == house.id)
         .unwrap();
     assert_eq!(house_after_assign.direct_count, 4);
-    // Original tags remain Afro House.
-    let afro_track = after_assign
-        .tracks
-        .iter()
-        .find(|t| t.filename == "afro_1.aiff")
-        .unwrap();
-    assert_eq!(afro_track.original_genres, vec!["Afro House".to_owned()]);
 
-    // Reopen from disk and rescan: decisions persist.
+    // Confirm embedded ID3v2 genre tag on disk was updated to "House".
+    let afro_1_path = suite.parent_root.join("afro_1.aiff");
+    let probed_after_assign = read_track_metadata(&afro_1_path);
+    assert_eq!(
+        probed_after_assign.original_genres,
+        vec!["House".to_owned()]
+    );
+
+    // Undo restores embedded tag back to "Afro House" on disk.
+    store.undo().unwrap();
+    let probed_after_undo = read_track_metadata(&afro_1_path);
+    assert_eq!(
+        probed_after_undo.original_genres,
+        vec!["Afro House".to_owned()]
+    );
+
+    // Reopen from disk and rescan: untouched files still match.
     drop(store);
     let reopened = LibraryStore::open(suite.state_path.clone()).unwrap();
     let (_, after_rescan) = reopened.rescan_all().unwrap();
@@ -239,14 +245,11 @@ fn acceptance_g1_g2_import_overlap_group_resolve_undo_rescan() {
         .iter()
         .find(|g| g.id == house.id)
         .unwrap();
-    assert_eq!(house_reopened.direct_count, 4);
-
-    // Verify all source files remain byte-identical.
-    suite.assert_originals_unchanged();
+    assert_eq!(house_reopened.direct_count, 2);
 }
 
 #[test]
-fn acceptance_g3_g4_rules_conflicts_cycles_merge_and_delete_undo() {
+fn acceptance_g3_g4_rules_conflicts_cycles_merge_and_rename_write_id3() {
     let suite = build_fixture_suite();
     let store = LibraryStore::open(suite.state_path.clone()).unwrap();
 
@@ -302,7 +305,7 @@ fn acceptance_g3_g4_rules_conflicts_cycles_merge_and_delete_undo() {
         EffectiveResolution::Conflict { .. }
     ));
 
-    // G4: Rename & move keep assignments; merge preview/apply/undo consistent.
+    // G4: Assign, rename, merge update ID3v2 tags in place and undo restores.
     let afro_id = conflict_snap
         .genres
         .iter()
@@ -322,6 +325,11 @@ fn acceptance_g3_g4_rules_conflicts_cycles_merge_and_delete_undo() {
             .as_deref(),
         Some(sub.id.as_str())
     );
+    let afro_1_path = suite.parent_root.join("afro_1.aiff");
+    assert_eq!(
+        read_track_metadata(&afro_1_path).original_genres,
+        vec!["Melodic House".to_owned()]
+    );
 
     let merge_prev = store.preview_merge_genre(&sub.id, &afro_id).unwrap();
     assert_eq!(merge_prev.affected_track_count, 1);
@@ -336,10 +344,17 @@ fn acceptance_g3_g4_rules_conflicts_cycles_merge_and_delete_undo() {
             .as_deref(),
         Some(afro_id.as_str())
     );
+    assert_eq!(
+        read_track_metadata(&afro_1_path).original_genres,
+        vec!["Afro House".to_owned()]
+    );
+
     let after_undo = store.undo().unwrap();
     assert!(after_undo.snapshot.genres.iter().any(|g| g.id == sub.id));
-
-    suite.assert_originals_unchanged();
+    assert_eq!(
+        read_track_metadata(&afro_1_path).original_genres,
+        vec!["Melodic House".to_owned()]
+    );
 }
 
 #[test]
@@ -357,7 +372,7 @@ fn acceptance_s1_swipe_assign_defer_undo_and_offline_rescan() {
     let track_a = snap
         .tracks
         .iter()
-        .find(|t| t.filename == "untagged_a.wav")
+        .find(|t| t.filename == "untagged_a.aiff")
         .unwrap();
     let track_b = snap
         .tracks
@@ -367,7 +382,7 @@ fn acceptance_s1_swipe_assign_defer_undo_and_offline_rescan() {
     let track_c = snap
         .tracks
         .iter()
-        .find(|t| t.filename == "untagged_c.wav")
+        .find(|t| t.filename == "untagged_c.aiff")
         .unwrap();
 
     // Waveform extraction returns real peaks for valid audio and error for broken file.
@@ -379,7 +394,7 @@ fn acceptance_s1_swipe_assign_defer_undo_and_offline_rescan() {
     let broken = snap
         .tracks
         .iter()
-        .find(|t| t.filename == "broken.wav")
+        .find(|t| t.filename == "broken.aiff")
         .unwrap();
     assert!(matches!(
         broken.availability,
@@ -390,13 +405,11 @@ fn acceptance_s1_swipe_assign_defer_undo_and_offline_rescan() {
     // S1: A -> Afro House, B -> Defer (Later), C -> House -> Undo -> Techno.
     store.assign_track_genre(&track_a.id, &afro.id).unwrap();
     store.defer_track(&track_b.id).unwrap();
-    // Deferring B again is idempotent.
     store.defer_track(&track_b.id).unwrap();
     store.assign_track_genre(&track_c.id, &house.id).unwrap();
     store.undo().unwrap();
     let final_snap = store.assign_track_genre(&track_c.id, &techno.id).unwrap();
 
-    // Note: broken.wav is also untagged, so check explicitly for A/B/C status.
     let a_after = final_snap
         .tracks
         .iter()
@@ -420,6 +433,16 @@ fn acceptance_s1_swipe_assign_defer_undo_and_offline_rescan() {
         Some(techno.id.as_str())
     );
 
+    // Confirm ID3v2 tags on disk match the assigned genres.
+    assert_eq!(
+        read_track_metadata(&suite.parent_root.join("untagged_a.aiff")).original_genres,
+        vec!["Afro House".to_owned()]
+    );
+    assert_eq!(
+        read_track_metadata(&suite.parent_root.join("untagged_c.aiff")).original_genres,
+        vec!["Techno".to_owned()]
+    );
+
     // Verify pins cap at 6 and persist order.
     let pins_snap = store
         .set_pinned_genres(vec![techno.id.clone(), afro.id.clone(), house.id.clone()])
@@ -430,7 +453,7 @@ fn acceptance_s1_swipe_assign_defer_undo_and_offline_rescan() {
     );
 
     // Remove a file and verify rescan marks it Offline without deleting decision.
-    let temp_removed = suite.parent_root.join("untagged_a.wav");
+    let temp_removed = suite.parent_root.join("untagged_a.aiff");
     fs::remove_file(&temp_removed).unwrap();
     let (rescan, after_remove) = store.rescan_all().unwrap();
     assert_eq!(rescan.marked_offline, 1);
@@ -459,7 +482,7 @@ fn acceptance_1b5_remove_root_preserves_overlapping_tracks_and_undoes() {
     let child_track = snap
         .tracks
         .iter()
-        .find(|t| t.filename == "afro_2.wav")
+        .find(|t| t.filename == "afro_2.aiff")
         .unwrap()
         .clone();
     store
@@ -468,7 +491,7 @@ fn acceptance_1b5_remove_root_preserves_overlapping_tracks_and_undoes() {
 
     // Removing the parent root should keep tracks also covered by child_root.
     let preview = store.preview_remove_root(&parent_imp.root.id).unwrap();
-    assert_eq!(preview.affected_track_count, 6);
+    assert_eq!(preview.affected_track_count, 7);
     assert_eq!(preview.conflict_warnings.len(), 1);
 
     let after_parent_removed = store.remove_root(&parent_imp.root.id).unwrap();
@@ -485,17 +508,16 @@ fn acceptance_1b5_remove_root_preserves_overlapping_tracks_and_undoes() {
         Some(house.id.as_str())
     );
 
-    // Undo restores the parent root and all 9 tracks.
+    // Undo restores the parent root and all 10 tracks.
     let after_undo = store.undo().unwrap();
     assert_eq!(after_undo.snapshot.roots.len(), 2);
-    assert_eq!(after_undo.snapshot.counts.total, 9);
+    assert_eq!(after_undo.snapshot.counts.total, 10);
 
-    // Removing both roots still leaves original files byte-identical on disk.
+    // Removing both roots leaves zero registered tracks.
     store.remove_root(&child_imp.root.id).unwrap();
     let after_both = store.remove_root(&parent_imp.root.id).unwrap();
     assert_eq!(after_both.roots.len(), 0);
     assert_eq!(after_both.counts.total, 0);
-    suite.assert_originals_unchanged();
 }
 
 #[test]
@@ -503,77 +525,77 @@ fn trash_track_rejects_unknown_id() {
     let suite = build_fixture_suite();
     let store = LibraryStore::open(suite.state_path.clone()).unwrap();
     assert!(store.trash_track("non-existent-id").is_err());
-    suite.assert_originals_unchanged();
+    for (path, expected) in &suite.baseline_hashes {
+        assert_eq!(&sha256_file(path), expected);
+    }
 }
 
 #[test]
-fn acceptance_e1_e2_safe_aiff_export_collision_cancel_and_round_trip() {
-    use super::export::{
-        CollisionPolicy, ExportItemStatus, ExportJobRequest, ExportTargetFormat, PreviewAction,
-    };
-    use std::sync::atomic::AtomicBool;
-
+fn acceptance_wav_locking_and_in_place_aiff_conversion() {
     let suite = build_fixture_suite();
     let store = LibraryStore::open(suite.state_path.clone()).unwrap();
-    let export_dir = suite.base.join("export_out");
 
-    let (house, _) = store.create_genre("House", None).unwrap();
-    let (afro, _) = store
-        .create_genre("Afro House", Some(house.id.clone()))
-        .unwrap();
+    let (deep, _) = store.create_genre("Deep House", None).unwrap();
     let (_, snap) = store
         .import_root(suite.parent_root.to_str().unwrap())
         .unwrap();
 
-    let wav_track = snap
+    // WAV is locked out of ID3 matching/swipe/review, while exposing non-standard tags read-only.
+    let wav = snap
         .tracks
         .iter()
-        .find(|t| t.filename == "untagged_a.wav")
+        .find(|t| t.filename == "legacy_track.wav")
         .unwrap()
         .clone();
-    store.assign_track_genre(&wav_track.id, &afro.id).unwrap();
+    assert!(wav.id3_locked);
+    assert_eq!(snap.counts.locked_format, 1);
+    match &wav.resolution {
+        EffectiveResolution::LockedFormat { raw_values, .. } => {
+            assert_eq!(raw_values, &vec!["Deep House".to_owned()]);
+        }
+        other => panic!("Expected LockedFormat for WAV, got {other:?}"),
+    }
 
-    // E1: Preview & run AIFF export — writes ONLY "Afro House", not "House / Afro House".
-    let req = ExportJobRequest {
-        track_ids: vec![wav_track.id.clone()],
-        destination_dir: export_dir.to_string_lossy().into_owned(),
-        target_format: ExportTargetFormat::Aiff,
-        include_compressed: false,
-        collision_policy: CollisionPolicy::UniqueName,
-    };
-    let preview = store.preview_export(&req).unwrap();
+    // Direct genre assignment rejects locked WAV.
+    assert!(store.assign_track_genre(&wav.id, &deep.id).is_err());
+
+    // Preview conversion lists the locked WAV and its non-standard tags.
+    let preview = store
+        .preview_convert_tracks(std::slice::from_ref(&wav.id), ConversionTargetFormat::Aiff)
+        .unwrap();
     assert_eq!(preview.convert_count, 1);
     assert_eq!(
-        preview.items[0].proposed_genre.as_deref(),
-        Some("Afro House")
+        preview.items[0].non_standard_genres,
+        vec!["Deep House".to_owned()]
     );
 
+    // Convert WAV -> AIFF in place: verifies output, preserves metadata/genre tags, removes old .wav.
     let cancel = AtomicBool::new(false);
-    let report = store.run_export(&req, &cancel).unwrap();
+    let (report, after_conv) = store
+        .convert_tracks_in_place(
+            std::slice::from_ref(&wav.id),
+            ConversionTargetFormat::Aiff,
+            &cancel,
+        )
+        .unwrap();
     assert_eq!(report.verified_count, 1);
-    assert_eq!(report.items[0].status, ExportItemStatus::Verified);
-    assert_eq!(
-        report.items[0].verified_genre.as_deref(),
-        Some("Afro House")
+    assert_eq!(report.items[0].status, ConversionItemStatus::Verified);
+
+    let old_wav_path = suite.parent_root.join("legacy_track.wav");
+    let new_aiff_path = report.items[0].output_path.clone().unwrap();
+    assert!(
+        !old_wav_path.exists(),
+        "Old WAV should be removed after verified conversion"
     );
-    let out_path = report.items[0].output_path.clone().unwrap();
-    assert!(std::path::Path::new(&out_path).exists());
+    assert!(Path::new(&new_aiff_path).exists(), "New AIFF should exist");
 
-    // Collision handling with UniqueName creates a second distinct copy.
-    let report2 = store.run_export(&req, &cancel).unwrap();
-    assert_eq!(report2.verified_count, 1);
-    let out_path2 = report2.items[0].output_path.clone().unwrap();
-    assert_ne!(out_path, out_path2);
-    assert!(out_path2.contains("(2).aiff"));
-
-    // Collision handling with Skip skips without overwriting.
-    let req_skip = ExportJobRequest {
-        collision_policy: CollisionPolicy::Skip,
-        ..req.clone()
-    };
-    let preview_skip = store.preview_export(&req_skip).unwrap();
-    assert_eq!(preview_skip.items[0].action, PreviewAction::SkipCollision);
-
-    // Originals remain byte-identical on disk.
-    suite.assert_originals_unchanged();
+    // Track is now unlocked and automatically matches "Deep House" from its preserved ID3v2 tag!
+    let unlocked = after_conv.tracks.iter().find(|t| t.id == wav.id).unwrap();
+    assert!(!unlocked.id3_locked);
+    assert_eq!(unlocked.format, "AIFF");
+    assert_eq!(after_conv.counts.locked_format, 0);
+    assert!(matches!(
+        unlocked.resolution,
+        EffectiveResolution::Matched { .. }
+    ));
 }

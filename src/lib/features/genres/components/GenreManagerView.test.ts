@@ -40,6 +40,7 @@ function makeAfroHouseSnapshot(): WorkspaceSnapshot {
         swipeDeferred: false,
         availability: { status: 'available' },
         fileSize: 1000,
+        id3Locked: false,
         resolution: {
           kind: 'unrecognized',
           rawValues: ['Afro House'],
@@ -65,6 +66,7 @@ function makeAfroHouseSnapshot(): WorkspaceSnapshot {
         swipeDeferred: false,
         availability: { status: 'available' },
         fileSize: 1000,
+        id3Locked: false,
         resolution: {
           kind: 'unrecognized',
           rawValues: ['Afro House'],
@@ -93,6 +95,7 @@ function makeAfroHouseSnapshot(): WorkspaceSnapshot {
       missingLater: 0,
       unrecognized: 2,
       conflict: 0,
+      lockedFormat: 0,
       unavailable: 0,
       offline: 0,
       unreadable: 0,

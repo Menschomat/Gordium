@@ -63,6 +63,7 @@ function makeSwipeSnapshot(deferredB = false): WorkspaceSnapshot {
         swipeDeferred: false,
         availability: { status: 'available' },
         fileSize: 100,
+        id3Locked: false,
         resolution: { kind: 'missing' },
       },
       {
@@ -83,6 +84,7 @@ function makeSwipeSnapshot(deferredB = false): WorkspaceSnapshot {
         swipeDeferred: deferredB,
         availability: { status: 'available' },
         fileSize: 100,
+        id3Locked: false,
         resolution: { kind: 'missing' },
       },
     ],
@@ -93,6 +95,7 @@ function makeSwipeSnapshot(deferredB = false): WorkspaceSnapshot {
       missingLater: deferredB ? 1 : 0,
       unrecognized: 0,
       conflict: 0,
+      lockedFormat: 0,
       unavailable: 0,
       offline: 0,
       unreadable: 0,

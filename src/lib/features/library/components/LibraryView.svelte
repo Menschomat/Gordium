@@ -1,6 +1,9 @@
 <script lang="ts">
   import {
     formatDuration,
+    type ConversionPreview,
+    type ConversionReport,
+    type ConversionTargetFormat,
     type GenreView,
     type ImpactPreview,
     type ResolvedTrackView,
@@ -11,6 +14,7 @@
     genreDisplayLabel,
     trackDisplayTitle,
   } from '$lib/features/workspace/state/helpers';
+  import ConvertFormatModal from './ConvertFormatModal.svelte';
   import FolderManagerModal from './FolderManagerModal.svelte';
 
   interface Props {
@@ -32,6 +36,15 @@
     onRetryTrack: (trackId: string) => void;
     onGoToSwipe: (mode?: 'fresh' | 'later') => void;
     onGoToReview: () => void;
+    onPreviewConvert: (
+      trackIds: string[],
+      targetFormat: ConversionTargetFormat,
+    ) => Promise<ConversionPreview | null>;
+    onRunConvert: (
+      trackIds: string[],
+      targetFormat: ConversionTargetFormat,
+    ) => Promise<ConversionReport | null>;
+    onCancelConvert: () => Promise<void>;
   }
 
   let {
@@ -53,11 +66,15 @@
     onRetryTrack,
     onGoToSwipe,
     onGoToReview,
+    onPreviewConvert,
+    onRunConvert,
+    onCancelConvert,
   }: Props = $props();
 
   let manualPath = $state('');
   let showPathInput = $state(false);
   let showFolderManager = $state(false);
+  let convertTrackIds = $state<string[] | null>(null);
 
   const genreById = $derived(new Map<string, GenreView>(snapshot.genres.map((g) => [g.id, g])));
 
@@ -121,6 +138,12 @@
         tone: 'text-amber-700 dark:text-amber-300',
       };
     }
+    if (res.kind === 'locked_format') {
+      return {
+        text: 'Locked — convert to AIFF',
+        tone: 'text-amber-700 dark:text-amber-300',
+      };
+    }
     return {
       text: 'Unrecognized — review',
       tone: 'text-amber-700 dark:text-amber-300',
@@ -170,6 +193,23 @@
         {snapshot.counts.unrecognized + snapshot.counts.conflict}
       </span>
     </button>
+
+    {#if snapshot.counts.lockedFormat > 0}
+      <button
+        type="button"
+        disabled={isBusy}
+        onclick={() => (convertTrackIds = [])}
+        class="inline-flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-500/20 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:opacity-50 dark:text-amber-200"
+      >
+        <span>Locked (non-ID3)</span>
+        <span
+          class="rounded-full bg-amber-500/25 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums"
+        >
+          {snapshot.counts.lockedFormat}
+        </span>
+        <span class="underline">Convert to AIFF</span>
+      </button>
+    {/if}
 
     {#if snapshot.counts.unavailable > 0}
       <span
@@ -304,8 +344,8 @@
         No audio imported yet
       </h2>
       <p class="mt-1 max-w-md text-sm text-neutral-500 dark:text-neutral-400">
-        Import a folder of WAV, MP3, AIFF, FLAC, or M4A files. Gordium reads tags and waveforms
-        read-only — originals are never moved, renamed, or edited.
+        Import a folder of MP3, AIFF, M4A, AAC, FLAC, or WAV files. Gordium updates standard
+        embedded genre tags in place; non-ID3 formats like WAV stay locked until converted to AIFF.
       </p>
       <button
         type="button"
@@ -365,12 +405,21 @@
                 {:else}
                   <span
                     class={track.resolution.kind === 'unrecognized' ||
-                    track.resolution.kind === 'conflict'
+                    track.resolution.kind === 'conflict' ||
+                    track.resolution.kind === 'locked_format'
                       ? 'rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-800 dark:text-amber-200'
                       : 'text-neutral-700 dark:text-neutral-300'}
                   >
                     {track.originalGenres.join('; ')}
                   </span>
+                  {#if track.resolution.kind === 'locked_format'}
+                    <span
+                      class="ml-1 rounded bg-neutral-500/15 px-1 py-0.5 text-[10px] font-medium text-neutral-600 dark:text-neutral-300"
+                      title="Non-standard embedded tag shown read-only until converted to AIFF"
+                    >
+                      non-standard
+                    </span>
+                  {/if}
                 {/if}
                 {#if track.sourceTagsChanged}
                   <span
@@ -386,7 +435,18 @@
               </td>
               <td class="px-3 py-2 text-xs">
                 {#if track.availability.status === 'available'}
-                  <span class="text-neutral-500 dark:text-neutral-400">Available</span>
+                  {#if track.id3Locked}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onclick={() => (convertTrackIds = [track.id])}
+                      class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-50 dark:text-amber-200"
+                    >
+                      Convert
+                    </button>
+                  {:else}
+                    <span class="text-neutral-500 dark:text-neutral-400">Available</span>
+                  {/if}
                 {:else if track.availability.status === 'offline'}
                   <div class="flex items-center gap-1.5">
                     <span class="text-red-600 dark:text-red-400">Offline</span>
@@ -432,5 +492,16 @@
       }
     }}
     onClose={() => (showFolderManager = false)}
+  />
+{/if}
+
+{#if convertTrackIds !== null}
+  <ConvertFormatModal
+    trackIds={convertTrackIds}
+    {isBusy}
+    {onPreviewConvert}
+    {onRunConvert}
+    {onCancelConvert}
+    onClose={() => (convertTrackIds = null)}
   />
 {/if}

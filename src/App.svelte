@@ -3,7 +3,8 @@
   import {
     applyResolution,
     assignTrackGenre,
-    cancelExport,
+    cancelConversion,
+    convertTracksInPlace,
     createGenre,
     deferTrack,
     deleteGenre,
@@ -14,8 +15,8 @@
     mergeGenre,
     moveGenre,
     pickFolderDialog,
+    previewConvertTracks,
     previewDeleteGenre,
-    previewExport,
     previewMergeGenre,
     previewRemoveRoot,
     previewResolution,
@@ -23,15 +24,14 @@
     renameGenre,
     rescanLibrary,
     retryTrackAvailability,
-    runExport,
     seedExampleGenres,
     setPinnedGenres,
     trashTrack,
     undoLastAction,
     updateRule,
-    type ExportJobReport,
-    type ExportJobRequest,
-    type ExportPreview,
+    type ConversionPreview,
+    type ConversionReport,
+    type ConversionTargetFormat,
     type ImpactPreview,
     type ResolutionRequest,
     type RuleKind,
@@ -45,7 +45,6 @@
   import LibraryView from '$lib/features/library/components/LibraryView.svelte';
   import GenreManagerView from '$lib/features/genres/components/GenreManagerView.svelte';
   import SwipeView from '$lib/features/swipe/components/SwipeView.svelte';
-  import ExportView from '$lib/features/export/components/ExportView.svelte';
 
   let snapshot = $state<WorkspaceSnapshot>(emptySnapshot());
   let activeTab = $state<AppTab>('library');
@@ -285,16 +284,29 @@
     }
   }
 
-  function handlePreviewExport(request: ExportJobRequest): Promise<ExportPreview | null> {
-    return runAction(() => previewExport(request));
+  function handlePreviewConvert(
+    trackIds: string[],
+    targetFormat: ConversionTargetFormat,
+  ): Promise<ConversionPreview | null> {
+    return runAction(() => previewConvertTracks(trackIds, targetFormat));
   }
 
-  function handleRunExport(request: ExportJobRequest): Promise<ExportJobReport | null> {
-    return runAction(() => runExport(request));
+  async function handleRunConvert(
+    trackIds: string[],
+    targetFormat: ConversionTargetFormat,
+  ): Promise<ConversionReport | null> {
+    const res = await runAction(() => convertTracksInPlace(trackIds, targetFormat));
+    if (!res) return null;
+    const [report, next] = res;
+    snapshot = next;
+    showStatus(
+      `Converted ${report.verifiedCount} file(s) to ${targetFormat.toUpperCase()}${report.failedCount > 0 ? `, ${report.failedCount} failed` : ''}.`,
+    );
+    return report;
   }
 
-  async function handleCancelExport() {
-    await runAction(() => cancelExport());
+  async function handleCancelConvert() {
+    await runAction(() => cancelConversion());
   }
 
   function handleInspectGenre(genreId: string) {
@@ -404,19 +416,6 @@
             </span>
           {/if}
         </button>
-
-        <button
-          type="button"
-          onclick={() => (activeTab = 'export')}
-          aria-current={activeTab === 'export' ? 'page' : undefined}
-          class={`rounded-lg px-3 py-1.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none ${
-            activeTab === 'export'
-              ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950'
-              : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100'
-          }`}
-        >
-          Export
-        </button>
       </nav>
     </div>
 
@@ -477,6 +476,9 @@
         onRetryTrack={(id) => void handleRetryTrack(id)}
         onGoToSwipe={handleGoToSwipe}
         onGoToReview={() => (activeTab = 'genres')}
+        onPreviewConvert={handlePreviewConvert}
+        onRunConvert={handleRunConvert}
+        onCancelConvert={handleCancelConvert}
       />
     {:else if activeTab === 'genres'}
       <GenreManagerView
@@ -497,7 +499,7 @@
         onInspectGenreInLibrary={handleInspectGenre}
         onGoToSwipe={() => handleGoToSwipe('fresh')}
       />
-    {:else if activeTab === 'swipe'}
+    {:else}
       <SwipeView
         {snapshot}
         mode={swipeMode}
@@ -511,15 +513,6 @@
         onCreateGenre={handleCreateGenre}
         onRetryTrack={handleRetryTrack}
         onReturnToLibrary={() => (activeTab = 'library')}
-      />
-    {:else}
-      <ExportView
-        {snapshot}
-        {isBusy}
-        onPickDestination={() => runAction(() => pickFolderDialog())}
-        onPreviewExport={handlePreviewExport}
-        onRunExport={handleRunExport}
-        onCancelExport={handleCancelExport}
       />
     {/if}
   </main>

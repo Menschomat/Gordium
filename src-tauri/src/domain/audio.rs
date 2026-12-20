@@ -3,9 +3,10 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use base64::Engine;
-use lofty::config::ParseOptions;
-use lofty::prelude::{Accessor, AudioFile, ItemKey, TaggedFileExt};
+use lofty::config::{ParseOptions, WriteOptions};
+use lofty::prelude::{Accessor, AudioFile, ItemKey, TagExt, TaggedFileExt};
 use lofty::probe::Probe;
+use lofty::tag::{ItemValue, Tag, TagItem, TagType};
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{CODEC_TYPE_NULL, DecoderOptions};
 use symphonia::core::errors::Error as SymphoniaError;
@@ -45,6 +46,59 @@ pub fn format_label_for_path(path: &Path) -> String {
         Some(other) => other.to_ascii_uppercase(),
         None => "AUDIO".to_owned(),
     }
+}
+
+/// Returns true for audio formats that support standard embedded genre tagging in place.
+/// WAV and unknown formats are locked until converted to a standard format (default AIFF).
+pub fn is_id3_standard_format(format: &str) -> bool {
+    matches!(
+        format.to_ascii_uppercase().as_str(),
+        "MP3" | "AIFF" | "AIF" | "M4A" | "AAC" | "FLAC"
+    )
+}
+
+fn standard_tag_type_for_path(path: &Path) -> Result<TagType, String> {
+    let format = format_label_for_path(path);
+    match format.as_str() {
+        "MP3" | "AIFF" | "AIF" => Ok(TagType::Id3v2),
+        "M4A" | "AAC" => Ok(TagType::Mp4Ilst),
+        "FLAC" => Ok(TagType::VorbisComments),
+        other => Err(format!(
+            "{other} does not support standard ID3 tags. Convert to AIFF first."
+        )),
+    }
+}
+
+/// Replaces all embedded genre items on a standard tag-capable audio file in place.
+/// Passing an empty slice removes genre items cleanly.
+pub fn write_genre_tags_to_file(path: &Path, genres: &[String]) -> Result<(), String> {
+    let tag_type = standard_tag_type_for_path(path)?;
+    let mut tagged = Probe::open(path)
+        .map_err(|e| format!("Failed to open audio file for tagging: {e}"))?
+        .read()
+        .map_err(|e| format!("Failed to read audio tags: {e}"))?;
+
+    if tagged.tag(tag_type).is_none() {
+        tagged.insert_tag(Tag::new(tag_type));
+    }
+    let tag = tagged
+        .tag_mut(tag_type)
+        .ok_or_else(|| "Unable to access standard tag container.".to_owned())?;
+
+    tag.remove_key(&ItemKey::Genre);
+    for genre in genres {
+        let trimmed = genre.trim();
+        if !trimmed.is_empty() {
+            tag.push_unchecked(TagItem::new(
+                ItemKey::Genre,
+                ItemValue::Text(trimmed.to_owned()),
+            ));
+        }
+    }
+
+    tag.save_to_path(path, WriteOptions::default())
+        .map_err(|e| format!("Failed to write genre tag to file: {e}"))?;
+    Ok(())
 }
 
 pub fn content_type_for_path(path: &Path) -> &'static str {

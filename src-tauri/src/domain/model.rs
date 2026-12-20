@@ -77,10 +77,6 @@ pub struct LibraryState {
     pub genres: Vec<GenreNode>,
     pub rules: Vec<GenreRule>,
     pub pinned_genre_ids: Vec<String>,
-    #[serde(default)]
-    pub exported_paths: Vec<String>,
-    #[serde(default)]
-    pub export_records: Vec<super::export::ExportRecord>,
 }
 
 impl Default for LibraryState {
@@ -92,8 +88,6 @@ impl Default for LibraryState {
             genres: Vec::new(),
             rules: Vec::new(),
             pinned_genre_ids: Vec::new(),
-            exported_paths: Vec::new(),
-            export_records: Vec::new(),
         }
     }
 }
@@ -134,6 +128,11 @@ pub enum EffectiveResolution {
         candidate_genre_ids: Vec<String>,
         reason: String,
     },
+    LockedFormat {
+        #[serde(rename = "rawValues")]
+        raw_values: Vec<String>,
+        reason: String,
+    },
 }
 
 impl EffectiveResolution {
@@ -165,6 +164,7 @@ pub struct ResolvedTrackView {
     pub swipe_deferred: bool,
     pub availability: TrackAvailability,
     pub file_size: u64,
+    pub id3_locked: bool,
     pub resolution: EffectiveResolution,
 }
 
@@ -204,6 +204,7 @@ pub struct WorkspaceCounts {
     pub missing_later: usize,
     pub unrecognized: usize,
     pub conflict: usize,
+    pub locked_format: usize,
     pub unavailable: usize,
     pub offline: usize,
     pub unreadable: usize,

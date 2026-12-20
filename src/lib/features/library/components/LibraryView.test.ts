@@ -1,7 +1,12 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { ImpactPreview, WorkspaceSnapshot } from '$lib/features/workspace/api/workspace';
+import type {
+  ConversionPreview,
+  ConversionReport,
+  ImpactPreview,
+  WorkspaceSnapshot,
+} from '$lib/features/workspace/api/workspace';
 import { emptySnapshot } from '$lib/features/workspace/state/helpers';
 import LibraryView from './LibraryView.svelte';
 
@@ -35,14 +40,14 @@ function makeLibrarySnapshot(): WorkspaceSnapshot {
     tracks: [
       {
         id: 't-house',
-        canonicalPath: '/music/deep.wav',
+        canonicalPath: '/music/deep.aiff',
         rootId: 'r-1',
-        filename: 'deep.wav',
+        filename: 'deep.aiff',
         folderPath: '/music',
         title: 'Deep Cut',
         artist: 'DJ A',
         durationSecs: 180,
-        format: 'WAV',
+        format: 'AIFF',
         artworkDataUrl: null,
         originalGenres: ['House'],
         previousOriginalGenres: null,
@@ -51,18 +56,19 @@ function makeLibrarySnapshot(): WorkspaceSnapshot {
         swipeDeferred: false,
         availability: { status: 'available' },
         fileSize: 100,
+        id3Locked: false,
         resolution: { kind: 'approved', genreId: 'g-house' },
       },
       {
         id: 't-afro',
-        canonicalPath: '/music/afro.aiff',
+        canonicalPath: '/music/afro.mp3',
         rootId: 'r-1',
-        filename: 'afro.aiff',
+        filename: 'afro.mp3',
         folderPath: '/music',
         title: 'Drum Call',
         artist: 'DJ B',
         durationSecs: 200,
-        format: 'AIFF',
+        format: 'MP3',
         artworkDataUrl: null,
         originalGenres: ['Afro House'],
         previousOriginalGenres: null,
@@ -71,6 +77,7 @@ function makeLibrarySnapshot(): WorkspaceSnapshot {
         swipeDeferred: false,
         availability: { status: 'available' },
         fileSize: 100,
+        id3Locked: false,
         resolution: { kind: 'approved', genreId: 'g-afro' },
       },
     ],
@@ -81,10 +88,19 @@ function makeLibrarySnapshot(): WorkspaceSnapshot {
       missingLater: 0,
       unrecognized: 0,
       conflict: 0,
+      lockedFormat: 0,
       unavailable: 0,
       offline: 0,
       unreadable: 0,
     },
+  };
+}
+
+function defaultConvertProps() {
+  return {
+    onPreviewConvert: vi.fn().mockResolvedValue(null),
+    onRunConvert: vi.fn().mockResolvedValue(null),
+    onCancelConvert: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -109,6 +125,7 @@ describe('LibraryView', () => {
       onRetryTrack: vi.fn(),
       onGoToSwipe: vi.fn(),
       onGoToReview: vi.fn(),
+      ...defaultConvertProps(),
     };
 
     const { rerender } = render(LibraryView, props);
@@ -155,6 +172,7 @@ describe('LibraryView', () => {
       onRetryTrack: vi.fn(),
       onGoToSwipe: vi.fn(),
       onGoToReview: vi.fn(),
+      ...defaultConvertProps(),
     });
 
     await user.click(screen.getByRole('button', { name: 'Folders (1)' }));
@@ -167,5 +185,129 @@ describe('LibraryView', () => {
     await user.click(screen.getByRole('button', { name: 'Remove folder' }));
     expect(onRemoveRoot).toHaveBeenCalledWith('r-1');
     expect(onSelectRoot).toHaveBeenCalledWith('');
+  });
+
+  it('displays locked WAV non-standard tags read-only and converts via modal', async () => {
+    const user = userEvent.setup();
+    const base = makeLibrarySnapshot();
+    const snapshot: WorkspaceSnapshot = {
+      ...base,
+      tracks: [
+        ...base.tracks,
+        {
+          id: 't-wav',
+          canonicalPath: '/music/legacy.wav',
+          rootId: 'r-1',
+          filename: 'legacy.wav',
+          folderPath: '/music',
+          title: 'Legacy Track',
+          artist: 'Old Rig',
+          durationSecs: 150,
+          format: 'WAV',
+          artworkDataUrl: null,
+          originalGenres: ['Deep House'],
+          previousOriginalGenres: null,
+          sourceTagsChanged: false,
+          approvedGenreId: null,
+          swipeDeferred: false,
+          availability: { status: 'available' },
+          fileSize: 5000,
+          id3Locked: true,
+          resolution: {
+            kind: 'locked_format',
+            rawValues: ['Deep House'],
+            reason: 'WAV does not support standard ID3 tags.',
+          },
+        },
+      ],
+      counts: {
+        ...base.counts,
+        total: 3,
+        lockedFormat: 1,
+      },
+    };
+
+    const preview: ConversionPreview = {
+      targetFormat: 'aiff',
+      convertCount: 1,
+      skipAlreadyStandardCount: 0,
+      skipUnavailableCount: 0,
+      estimatedTotalBytes: 26_000_000,
+      lossyWarningCount: 0,
+      items: [
+        {
+          trackId: 't-wav',
+          sourceFilename: 'legacy.wav',
+          sourceFormat: 'WAV',
+          targetFormat: 'AIFF',
+          outputPath: '/music/legacy.aiff',
+          nonStandardGenres: ['Deep House'],
+          action: 'convert',
+          estimatedBytes: 26_000_000,
+          warnings: [],
+        },
+      ],
+    };
+    const report: ConversionReport = {
+      verifiedCount: 1,
+      failedCount: 0,
+      canceledCount: 0,
+      skippedCount: 0,
+      wasCanceled: false,
+      items: [
+        {
+          trackId: 't-wav',
+          sourceFilename: 'legacy.wav',
+          outputPath: '/music/legacy.aiff',
+          status: 'verified',
+          preservedGenres: ['Deep House'],
+          sourceDurationSecs: 150,
+          outputDurationSecs: 150,
+          sampleRate: 44100,
+          channels: 2,
+          message: 'Converted to AIFF and verified.',
+          warnings: [],
+        },
+      ],
+    };
+
+    const onPreviewConvert = vi.fn().mockResolvedValue(preview);
+    const onRunConvert = vi.fn().mockResolvedValue(report);
+
+    render(LibraryView, {
+      snapshot,
+      selectedRootId: '',
+      selectedGenreId: '',
+      directOnly: false,
+      searchQuery: '',
+      isBusy: false,
+      onSelectRoot: vi.fn(),
+      onSelectGenre: vi.fn(),
+      onToggleDirectOnly: vi.fn(),
+      onSearchChange: vi.fn(),
+      onImportDialog: vi.fn(),
+      onImportPath: vi.fn(),
+      onRescan: vi.fn(),
+      onPreviewRemoveRoot: vi.fn().mockResolvedValue(null),
+      onRemoveRoot: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn(),
+      onGoToSwipe: vi.fn(),
+      onGoToReview: vi.fn(),
+      onPreviewConvert,
+      onRunConvert,
+      onCancelConvert: vi.fn().mockResolvedValue(undefined),
+    });
+
+    expect(screen.getByText('non-standard')).toBeInTheDocument();
+    expect(screen.getByText('Locked — convert to AIFF')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Convert' }));
+    expect(onPreviewConvert).toHaveBeenCalledWith(['t-wav'], 'aiff');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText(/Preserves non-standard tag: Deep House/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Convert 1 file' }));
+    expect(onRunConvert).toHaveBeenCalledWith(['t-wav'], 'aiff');
+    expect(await screen.findByText('Conversion complete')).toBeInTheDocument();
   });
 });

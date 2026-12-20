@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use super::audio::is_id3_standard_format;
 use super::model::{
     EffectiveResolution, GenreNode, GenreRule, GenreView, MatchVia, ResolvedTrackView,
     ReviewGroupView, RuleKind, TrackAvailability, TrackRecord, WorkspaceCounts,
@@ -52,6 +53,25 @@ pub fn resolve_track(
     genres: &[GenreNode],
     rules: &[GenreRule],
 ) -> EffectiveResolution {
+    // 0. Non-ID3-standard formats (e.g. WAV) are locked out of genre matching/assignment
+    // until converted to a standard format (default AIFF). Non-standard embedded tags are
+    // preserved read-only in `raw_values`.
+    if !is_id3_standard_format(&track.format) {
+        let raw_values: Vec<String> = track
+            .original_genres
+            .iter()
+            .map(|s| clean_display_name(s))
+            .filter(|s| !s.is_empty())
+            .collect();
+        return EffectiveResolution::LockedFormat {
+            raw_values,
+            reason: format!(
+                "{} does not support standard ID3 tags. Convert to AIFF to unlock genre tagging.",
+                track.format
+            ),
+        };
+    }
+
     let genre_ids: HashSet<&str> = genres.iter().map(|g| g.id.as_str()).collect();
 
     // 1. Approved per-track choice always wins.
@@ -261,6 +281,7 @@ pub fn compute_workspace_views(
     let mut missing_later = 0usize;
     let mut unrecognized_count = 0usize;
     let mut conflict_count = 0usize;
+    let mut locked_format_count = 0usize;
     let mut offline_count = 0usize;
     let mut unreadable_count = 0usize;
 
@@ -369,7 +390,12 @@ pub fn compute_workspace_views(
                     entry.conflict_reason = Some(reason.clone());
                 }
             }
+            EffectiveResolution::LockedFormat { .. } => {
+                locked_format_count += 1;
+            }
         }
+
+        let id3_locked = !is_id3_standard_format(&track.format);
 
         resolved_tracks.push(ResolvedTrackView {
             id: track.id.clone(),
@@ -389,6 +415,7 @@ pub fn compute_workspace_views(
             swipe_deferred: track.swipe_deferred,
             availability: track.availability.clone(),
             file_size: track.file_size,
+            id3_locked,
             resolution,
         });
     }
@@ -456,6 +483,7 @@ pub fn compute_workspace_views(
         missing_later,
         unrecognized: unrecognized_count,
         conflict: conflict_count,
+        locked_format: locked_format_count,
         unavailable: offline_count + unreadable_count,
         offline: offline_count,
         unreadable: unreadable_count,

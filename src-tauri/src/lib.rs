@@ -25,11 +25,11 @@ pub fn run() {
             let state_path = data_dir.join("gordium-state.json");
             let store = Arc::new(LibraryStore::open(state_path)?);
             let stream_server = AudioStreamServer::start(Arc::clone(&store))?;
-            let export_cancel =
-                commands::export::ExportCancelFlag(Arc::new(AtomicBool::new(false)));
+            let convert_cancel =
+                commands::convert::ConvertCancelFlag(Arc::new(AtomicBool::new(false)));
             app.manage(store);
             app.manage(stream_server);
-            app.manage(export_cancel);
+            app.manage(convert_cancel);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -59,10 +59,9 @@ pub fn run() {
             commands::swipe::set_pinned_genres,
             commands::audio::get_track_waveform,
             commands::audio::get_audio_stream_url,
-            commands::export::preview_export,
-            commands::export::run_export,
-            commands::export::cancel_export,
-            commands::export::get_export_history,
+            commands::convert::preview_convert_tracks,
+            commands::convert::convert_tracks_in_place,
+            commands::convert::cancel_conversion,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

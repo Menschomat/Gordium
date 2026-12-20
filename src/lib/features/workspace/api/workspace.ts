@@ -27,6 +27,11 @@ export type EffectiveResolution =
       rawValues: string[];
       candidateGenreIds: string[];
       reason: string;
+    }
+  | {
+      kind: 'locked_format';
+      rawValues: string[];
+      reason: string;
     };
 
 export interface ResolvedTrackView {
@@ -47,6 +52,7 @@ export interface ResolvedTrackView {
   swipeDeferred: boolean;
   availability: TrackAvailability;
   fileSize: number;
+  id3Locked: boolean;
   resolution: EffectiveResolution;
 }
 
@@ -97,6 +103,7 @@ export interface WorkspaceCounts {
   missingLater: number;
   unrecognized: number;
   conflict: number;
+  lockedFormat: number;
   unavailable: number;
   offline: number;
   unreadable: number;
@@ -317,60 +324,40 @@ export function getTrackWaveform(trackId: string, buckets = 120): Promise<Wavefo
   return invoke<WaveformData>('get_track_waveform', { trackId, buckets });
 }
 
-export type ExportTargetFormat = 'aiff';
-export type CollisionPolicy = 'skip' | 'unique_name';
+export type ConversionTargetFormat = 'aiff';
 
-export interface ExportJobRequest {
-  trackIds: string[];
-  destinationDir: string;
-  targetFormat: ExportTargetFormat;
-  includeCompressed: boolean;
-  collisionPolicy: CollisionPolicy;
-}
+export type ConversionPreviewAction = 'convert' | 'skip_already_standard' | 'skip_unavailable';
 
-export type ExportPreviewAction =
-  | 'convert'
-  | 'skip_compressed'
-  | 'skip_unavailable'
-  | 'skip_already_exported'
-  | 'skip_collision'
-  | 'error_source_target';
-
-export interface ExportPreviewItem {
+export interface ConversionPreviewItem {
   trackId: string;
   sourceFilename: string;
   sourceFormat: string;
   targetFormat: string;
   outputPath: string | null;
-  proposedGenre: string | null;
-  action: ExportPreviewAction;
+  nonStandardGenres: string[];
+  action: ConversionPreviewAction;
   estimatedBytes: number;
   warnings: string[];
 }
 
-export interface ExportPreview {
-  destinationDir: string;
-  targetFormat: ExportTargetFormat;
+export interface ConversionPreview {
+  targetFormat: ConversionTargetFormat;
   convertCount: number;
-  skipCompressedCount: number;
+  skipAlreadyStandardCount: number;
   skipUnavailableCount: number;
-  skipAlreadyExportedCount: number;
-  skipCollisionCount: number;
-  errorCount: number;
   estimatedTotalBytes: number;
   lossyWarningCount: number;
-  items: ExportPreviewItem[];
+  items: ConversionPreviewItem[];
 }
 
-export type ExportItemStatus = 'verified' | 'needs_review' | 'failed' | 'canceled' | 'skipped';
+export type ConversionItemStatus = 'verified' | 'failed' | 'canceled' | 'skipped';
 
-export interface ExportItemResult {
+export interface ConversionItemResult {
   trackId: string;
   sourceFilename: string;
   outputPath: string | null;
-  status: ExportItemStatus;
-  writtenGenre: string | null;
-  verifiedGenre: string | null;
+  status: ConversionItemStatus;
+  preservedGenres: string[];
   sourceDurationSecs: number | null;
   outputDurationSecs: number | null;
   sampleRate: number | null;
@@ -379,27 +366,34 @@ export interface ExportItemResult {
   warnings: string[];
 }
 
-export interface ExportJobReport {
-  destinationDir: string;
+export interface ConversionReport {
   verifiedCount: number;
-  needsReviewCount: number;
   failedCount: number;
   canceledCount: number;
   skippedCount: number;
   wasCanceled: boolean;
-  items: ExportItemResult[];
+  items: ConversionItemResult[];
 }
 
-export function previewExport(request: ExportJobRequest): Promise<ExportPreview> {
-  return invoke<ExportPreview>('preview_export', { request });
+export function previewConvertTracks(
+  trackIds: string[],
+  targetFormat: ConversionTargetFormat,
+): Promise<ConversionPreview> {
+  return invoke<ConversionPreview>('preview_convert_tracks', { trackIds, targetFormat });
 }
 
-export function runExport(request: ExportJobRequest): Promise<ExportJobReport> {
-  return invoke<ExportJobReport>('run_export', { request });
+export function convertTracksInPlace(
+  trackIds: string[],
+  targetFormat: ConversionTargetFormat,
+): Promise<[ConversionReport, WorkspaceSnapshot]> {
+  return invoke<[ConversionReport, WorkspaceSnapshot]>('convert_tracks_in_place', {
+    trackIds,
+    targetFormat,
+  });
 }
 
-export function cancelExport(): Promise<void> {
-  return invoke<void>('cancel_export');
+export function cancelConversion(): Promise<void> {
+  return invoke<void>('cancel_conversion');
 }
 
 export function formatBytes(bytes: number): string {

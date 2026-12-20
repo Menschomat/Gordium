@@ -8,7 +8,8 @@ use uuid::Uuid;
 use walkdir::WalkDir;
 
 use super::audio::{
-    extract_waveform, format_label_for_path, is_supported_audio_extension, read_track_metadata,
+    extract_waveform, format_label_for_path, is_id3_standard_format, is_supported_audio_extension,
+    read_track_metadata, write_genre_tags_to_file,
 };
 use super::model::{
     GenreNode, GenreRule, ImpactPreview, ImportRoot, ImportSummary, LibraryState,
@@ -760,6 +761,20 @@ impl LibraryStore {
             old_name = node.name.clone();
             node.name = cleaned.clone();
         }
+        // Write the renamed genre directly to standard files that have it approved.
+        for track in &mut inner.state.tracks {
+            if track.approved_genre_id.as_deref() == Some(genre_id)
+                && is_id3_standard_format(&track.format)
+                && track.availability == TrackAvailability::Available
+            {
+                let p = Path::new(&track.canonical_path);
+                if p.exists() {
+                    write_genre_tags_to_file(p, std::slice::from_ref(&cleaned))?;
+                    track.original_genres = vec![cleaned.clone()];
+                    track.source_tags_changed = false;
+                }
+            }
+        }
         Self::commit(
             &mut inner,
             Some(format!("Rename \"{old_name}\" to \"{cleaned}\"")),
@@ -950,6 +965,16 @@ impl LibraryStore {
 
         for track in &mut inner.state.tracks {
             if track.approved_genre_id.as_deref() == Some(source_id) {
+                if is_id3_standard_format(&track.format)
+                    && track.availability == TrackAvailability::Available
+                {
+                    let p = Path::new(&track.canonical_path);
+                    if p.exists() {
+                        write_genre_tags_to_file(p, std::slice::from_ref(&target_name))?;
+                        track.original_genres = vec![target_name.clone()];
+                        track.source_tags_changed = false;
+                    }
+                }
                 track.approved_genre_id = Some(target_id.to_owned());
             }
         }
@@ -1115,9 +1140,29 @@ impl LibraryStore {
             (g.name.clone(), g.parent_id.clone())
         };
 
-        // Reassign tracks explicitly or return them to unresolved state.
+        let reassign_name = reassign_to.as_ref().and_then(|dest| {
+            inner
+                .state
+                .genres
+                .iter()
+                .find(|g| g.id == *dest)
+                .map(|g| g.name.clone())
+        });
+
+        // Reassign tracks explicitly or return them to unresolved state, updating tags in place.
         for track in &mut inner.state.tracks {
             if track.approved_genre_id.as_deref() == Some(genre_id) {
+                if is_id3_standard_format(&track.format)
+                    && track.availability == TrackAvailability::Available
+                {
+                    let p = Path::new(&track.canonical_path);
+                    if p.exists() {
+                        let new_genres = reassign_name.clone().into_iter().collect::<Vec<_>>();
+                        write_genre_tags_to_file(p, &new_genres)?;
+                        track.original_genres = new_genres;
+                        track.source_tags_changed = false;
+                    }
+                }
                 track.approved_genre_id = reassign_to.clone();
             }
         }
@@ -1278,11 +1323,23 @@ impl LibraryStore {
         }
         let mut inner = self.lock()?;
         let selected: HashSet<&str> = req.track_ids.iter().map(String::as_str).collect();
+        let eligible_count = inner
+            .state
+            .tracks
+            .iter()
+            .filter(|t| selected.contains(t.id.as_str()) && is_id3_standard_format(&t.format))
+            .count();
+        if eligible_count == 0 {
+            return Err(
+                "Selected tracks are in a non-ID3-standard format. Convert them to AIFF first."
+                    .to_owned(),
+            );
+        }
         let before = inner.state.clone();
         let mut created_genre_ids = Vec::new();
         let label: String;
 
-        let target_genre_id = match req.decision {
+        let (target_genre_id, target_genre_name) = match req.decision {
             ResolutionAction::AddGenre { name, parent_id } => {
                 if let Some(ref pid) = parent_id
                     && !inner.state.genres.iter().any(|g| g.id == *pid)
@@ -1311,8 +1368,8 @@ impl LibraryStore {
                     parent_id,
                     sort_order: next_order,
                 });
-                label = format!("Add \"{cleaned}\" and assign {} track(s)", selected.len());
-                new_id
+                label = format!("Add \"{cleaned}\" and assign {eligible_count} track(s)");
+                (new_id, cleaned)
             }
             ResolutionAction::AssignExisting {
                 genre_id,
@@ -1362,13 +1419,19 @@ impl LibraryStore {
                         }
                     }
                 }
-                label = format!("Assign {} track(s) to \"{target_name}\"", selected.len());
-                genre_id
+                label = format!("Assign {eligible_count} track(s) to \"{target_name}\"");
+                (genre_id, target_name)
             }
         };
 
         for track in &mut inner.state.tracks {
-            if selected.contains(track.id.as_str()) {
+            if selected.contains(track.id.as_str()) && is_id3_standard_format(&track.format) {
+                let p = Path::new(&track.canonical_path);
+                if track.availability == TrackAvailability::Available && p.exists() {
+                    write_genre_tags_to_file(p, std::slice::from_ref(&target_genre_name))?;
+                    track.original_genres = vec![target_genre_name.clone()];
+                    track.source_tags_changed = false;
+                }
                 track.approved_genre_id = Some(target_genre_id.clone());
                 track.swipe_deferred = false;
             }
@@ -1500,6 +1563,18 @@ impl LibraryStore {
             .iter_mut()
             .find(|t| t.id == track_id)
             .ok_or_else(|| "Track not found.".to_owned())?;
+        if !is_id3_standard_format(&track.format) {
+            return Err(format!(
+                "{} does not support standard ID3 tags. Convert this file to AIFF first.",
+                track.format
+            ));
+        }
+        let path = Path::new(&track.canonical_path);
+        if track.availability == TrackAvailability::Available && path.exists() {
+            write_genre_tags_to_file(path, std::slice::from_ref(&genre_name))?;
+            track.original_genres = vec![genre_name.clone()];
+            track.source_tags_changed = false;
+        }
         let track_name = track
             .title
             .clone()
@@ -1586,79 +1661,66 @@ impl LibraryStore {
         Ok((display_name, Self::build_snapshot(&inner)))
     }
 
-    pub fn preview_export(
+    pub fn preview_convert_tracks(
         &self,
-        request: &super::export::ExportJobRequest,
-    ) -> Result<super::export::ExportPreview, String> {
+        track_ids: &[String],
+        target_format: super::convert::ConversionTargetFormat,
+    ) -> Result<super::convert::ConversionPreview, String> {
         let inner = self.lock()?;
-        let roots: Vec<(String, String)> = inner
-            .state
-            .roots
-            .iter()
-            .map(|r| (r.id.clone(), r.path.clone()))
-            .collect();
-        let exported: HashSet<String> = inner.state.exported_paths.iter().cloned().collect();
-        super::export::build_export_preview(
-            request,
+        Ok(super::convert::build_conversion_preview(
+            track_ids,
+            target_format,
             &inner.state.tracks,
-            &inner.state.genres,
-            &inner.state.rules,
-            &roots,
-            &exported,
-        )
+        ))
     }
 
-    pub fn run_export(
+    pub fn convert_tracks_in_place(
         &self,
-        request: &super::export::ExportJobRequest,
+        track_ids: &[String],
+        target_format: super::convert::ConversionTargetFormat,
         cancel_flag: &std::sync::atomic::AtomicBool,
-    ) -> Result<super::export::ExportJobReport, String> {
-        let (tracks, genres, rules, roots, exported) = {
+    ) -> Result<(super::convert::ConversionReport, WorkspaceSnapshot), String> {
+        let tracks = {
             let inner = self.lock()?;
-            let roots: Vec<(String, String)> = inner
-                .state
-                .roots
-                .iter()
-                .map(|r| (r.id.clone(), r.path.clone()))
-                .collect();
-            let exported: HashSet<String> = inner.state.exported_paths.iter().cloned().collect();
-            (
-                inner.state.tracks.clone(),
-                inner.state.genres.clone(),
-                inner.state.rules.clone(),
-                roots,
-                exported,
-            )
+            inner.state.tracks.clone()
         };
 
-        let (report, new_records) = super::export::execute_export_job(
-            request,
+        let (report, updates) = super::convert::execute_in_place_conversion(
+            track_ids,
+            target_format,
             &tracks,
-            &genres,
-            &rules,
-            &roots,
-            &exported,
             cancel_flag,
-        )?;
+        );
 
-        if !new_records.is_empty() {
-            let mut inner = self.lock()?;
+        let mut inner = self.lock()?;
+        if !updates.is_empty() {
             let before = inner.state.clone();
-            for rec in new_records {
-                if !inner.state.exported_paths.contains(&rec.output_path) {
-                    inner.state.exported_paths.push(rec.output_path.clone());
+            let mut evicted_ids = Vec::with_capacity(updates.len());
+            for upd in updates {
+                if let Some(track) = inner.state.tracks.iter_mut().find(|t| t.id == upd.track_id) {
+                    track.canonical_path = upd.new_canonical_path;
+                    track.filename = upd.new_filename;
+                    track.format = upd.new_format;
+                    track.original_genres = upd.preserved_genres;
+                    track.source_tags_changed = false;
+                    track.duration_secs = upd.duration_secs;
+                    track.file_size = upd.file_size;
+                    track.modified_ms = upd.modified_ms;
+                    track.availability = TrackAvailability::Available;
+                    evicted_ids.push(upd.track_id);
                 }
-                inner.state.export_records.push(rec);
             }
             Self::commit(&mut inner, None, Vec::new(), before)?;
+
+            if let Ok(mut cache) = self.waveform_cache.lock() {
+                for id in evicted_ids {
+                    let prefix = format!("{id}:");
+                    cache.retain(|k, _| !k.starts_with(&prefix));
+                }
+            }
         }
 
-        Ok(report)
-    }
-
-    pub fn get_export_history(&self) -> Result<Vec<super::export::ExportRecord>, String> {
-        let inner = self.lock()?;
-        Ok(inner.state.export_records.clone())
+        Ok((report, Self::build_snapshot(&inner)))
     }
 
     pub fn set_pinned_genres(&self, genre_ids: Vec<String>) -> Result<WorkspaceSnapshot, String> {
@@ -1715,6 +1777,26 @@ impl LibraryStore {
             {
                 preserved_genre_names.push(existing.name.clone());
                 next_state.genres.push(existing.clone());
+            }
+        }
+
+        // Restore embedded genre tags on standard files whose genre tags changed.
+        let current_by_id: HashMap<&str, &TrackRecord> = inner
+            .state
+            .tracks
+            .iter()
+            .map(|t| (t.id.as_str(), t))
+            .collect();
+        for restored_track in &next_state.tracks {
+            if let Some(current_track) = current_by_id.get(restored_track.id.as_str())
+                && current_track.original_genres != restored_track.original_genres
+                && is_id3_standard_format(&restored_track.format)
+                && restored_track.availability == TrackAvailability::Available
+            {
+                let p = Path::new(&restored_track.canonical_path);
+                if p.exists() {
+                    let _ = write_genre_tags_to_file(p, &restored_track.original_genres);
+                }
             }
         }
 
