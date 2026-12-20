@@ -90,7 +90,15 @@
   }
 
   type QuickFilter =
-    'all' | 'missing' | 'review' | 'locked' | 'mismatch' | 'offline' | 'unreadable';
+    | 'all'
+    | 'missing'
+    | 'review'
+    | 'locked'
+    | 'incompatible'
+    | 'reported_fail'
+    | 'mismatch'
+    | 'offline'
+    | 'unreadable';
 
   type SortKey =
     | 'title'
@@ -192,6 +200,18 @@
   });
 
   const mismatchCount = $derived(snapshot.tracks.filter((t) => t.extensionMismatch).length);
+  const incompatibleCount = $derived(
+    compatibilityReports.filter((r) => r.verdict === 'incompatible').length,
+  );
+  const reportedFailCount = $derived(
+    snapshot.tracks.filter((t) =>
+      t.playbackReports.some(
+        (r) =>
+          (!activePlayerProfile || r.playerId === activePlayerProfile.id) &&
+          (r.status === 'failed_to_load' || r.status === 'playback_issue'),
+      ),
+    ).length,
+  );
 
   interface FolderTreeRow {
     path: string;
@@ -376,6 +396,22 @@
         return false;
       }
       if (quickFilter === 'locked' && !track.id3Locked) return false;
+      if (
+        quickFilter === 'incompatible' &&
+        compatibilityByTrackId.get(track.id)?.verdict !== 'incompatible'
+      ) {
+        return false;
+      }
+      if (
+        quickFilter === 'reported_fail' &&
+        !track.playbackReports.some(
+          (r) =>
+            (!activePlayerProfile || r.playerId === activePlayerProfile.id) &&
+            (r.status === 'failed_to_load' || r.status === 'playback_issue'),
+        )
+      ) {
+        return false;
+      }
       if (quickFilter === 'mismatch' && !track.extensionMismatch) return false;
       if (quickFilter === 'offline' && track.availability.status !== 'offline') return false;
       if (quickFilter === 'unreadable' && track.availability.status !== 'unreadable') return false;
@@ -750,6 +786,38 @@
                   <span class="tabular-nums opacity-70">{snapshot.counts.lockedFormat}</span>
                 </button>
               </li>
+              {#if incompatibleCount > 0}
+                <li>
+                  <button
+                    type="button"
+                    onclick={() => (quickFilter = 'incompatible')}
+                    class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
+                      quickFilter === 'incompatible'
+                        ? 'bg-red-500/20 font-medium text-red-900 dark:text-red-200'
+                        : 'text-red-700 hover:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/15'
+                    }`}
+                  >
+                    <span>Incompatible</span>
+                    <span class="tabular-nums opacity-80">{incompatibleCount}</span>
+                  </button>
+                </li>
+              {/if}
+              {#if reportedFailCount > 0}
+                <li>
+                  <button
+                    type="button"
+                    onclick={() => (quickFilter = 'reported_fail')}
+                    class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
+                      quickFilter === 'reported_fail'
+                        ? 'bg-red-500/20 font-medium text-red-900 dark:text-red-200'
+                        : 'text-red-700 hover:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/15'
+                    }`}
+                  >
+                    <span>Reported fail</span>
+                    <span class="tabular-nums opacity-80">{reportedFailCount}</span>
+                  </button>
+                </li>
+              {/if}
               {#if mismatchCount > 0}
                 <li>
                   <button
