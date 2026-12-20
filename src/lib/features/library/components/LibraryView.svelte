@@ -19,7 +19,10 @@
     type ConversionTargetFormat,
     type GenreView,
     type ImpactPreview,
+    type ParsedMetadataSuggestion,
     type ResolvedTrackView,
+    type SourceLinkKind,
+    type TrackMetadataUpdate,
     type WorkspaceSnapshot,
   } from '$lib/features/workspace/api/workspace';
   import {
@@ -29,6 +32,7 @@
   } from '$lib/features/workspace/state/helpers';
   import ConvertFormatModal from './ConvertFormatModal.svelte';
   import FolderManagerModal from './FolderManagerModal.svelte';
+  import MetadataWorkbenchModal from './MetadataWorkbenchModal.svelte';
   import TrackInspector from './TrackInspector.svelte';
 
   interface Props {
@@ -59,6 +63,16 @@
       targetFormat: ConversionTargetFormat,
     ) => Promise<ConversionReport | null>;
     onCancelConvert: () => Promise<void>;
+    onSuggestMetadata: (trackId: string) => Promise<ParsedMetadataSuggestion | null>;
+    onSaveMetadata: (trackId: string, update: TrackMetadataUpdate) => Promise<boolean>;
+    onAddSourceLink: (
+      trackId: string,
+      provider: string,
+      url: string,
+      kind: SourceLinkKind,
+      label: string | null,
+    ) => Promise<boolean>;
+    onRemoveSourceLink: (trackId: string, linkId: string) => Promise<void>;
   }
 
   type QuickFilter =
@@ -97,12 +111,17 @@
     onPreviewConvert,
     onRunConvert,
     onCancelConvert,
+    onSuggestMetadata,
+    onSaveMetadata,
+    onAddSourceLink,
+    onRemoveSourceLink,
   }: Props = $props();
 
   let manualPath = $state('');
   let showPathInput = $state(false);
   let showFolderManager = $state(false);
   let convertTrackIds = $state<string[] | null>(null);
+  let metadataTrackId = $state<string | null>(null);
 
   let selectedFolderPath = $state('');
   let quickFilter = $state<QuickFilter>('all');
@@ -1285,6 +1304,7 @@
             track={activeTrack}
             {genreById}
             {isBusy}
+            onEditMetadata={(id) => (metadataTrackId = id)}
             onConvertTrack={(id) => (convertTrackIds = [id])}
             {onRetryTrack}
             onClose={() => (showInspector = false)}
@@ -1322,4 +1342,19 @@
     {onCancelConvert}
     onClose={() => (convertTrackIds = null)}
   />
+{/if}
+
+{#if metadataTrackId !== null}
+  {@const metaTrack = snapshot.tracks.find((t) => t.id === metadataTrackId)}
+  {#if metaTrack}
+    <MetadataWorkbenchModal
+      track={metaTrack}
+      {isBusy}
+      {onSuggestMetadata}
+      {onSaveMetadata}
+      {onAddSourceLink}
+      {onRemoveSourceLink}
+      onClose={() => (metadataTrackId = null)}
+    />
+  {/if}
 {/if}

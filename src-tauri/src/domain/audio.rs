@@ -102,6 +102,46 @@ pub fn write_genre_tags_to_file(path: &Path, genres: &[String]) -> Result<(), St
     Ok(())
 }
 
+/// Writes approved basic metadata fields (title, artist, album, year) in place on standard
+/// tag-capable audio files. Never blanks an existing tag when a field is `None`.
+pub fn write_metadata_to_file(
+    path: &Path,
+    title: Option<&str>,
+    artist: Option<&str>,
+    album: Option<&str>,
+    year: Option<u32>,
+) -> Result<(), String> {
+    let tag_type = standard_tag_type_for_path(path)?;
+    let mut tagged = Probe::open(path)
+        .map_err(|e| format!("Failed to open audio file for tagging: {e}"))?
+        .read()
+        .map_err(|e| format!("Failed to read audio tags: {e}"))?;
+
+    if tagged.tag(tag_type).is_none() {
+        tagged.insert_tag(Tag::new(tag_type));
+    }
+    let tag = tagged
+        .tag_mut(tag_type)
+        .ok_or_else(|| "Unable to access standard tag container.".to_owned())?;
+
+    if let Some(t) = title.map(str::trim).filter(|s| !s.is_empty()) {
+        tag.set_title(t.to_owned());
+    }
+    if let Some(a) = artist.map(str::trim).filter(|s| !s.is_empty()) {
+        tag.set_artist(a.to_owned());
+    }
+    if let Some(al) = album.map(str::trim).filter(|s| !s.is_empty()) {
+        tag.set_album(al.to_owned());
+    }
+    if let Some(y) = year.filter(|&v| v > 0) {
+        tag.set_year(y);
+    }
+
+    tag.save_to_path(path, WriteOptions::default())
+        .map_err(|e| format!("Failed to write metadata tags to file: {e}"))?;
+    Ok(())
+}
+
 pub fn content_type_for_path(path: &Path) -> &'static str {
     match path
         .extension()

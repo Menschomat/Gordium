@@ -34,6 +34,35 @@ export type EffectiveResolution =
       reason: string;
     };
 
+export type SourceLinkKind = 'search' | 'exact_recording' | 'related_version';
+
+export interface SourceLink {
+  id: string;
+  provider: string;
+  url: string;
+  kind: SourceLinkKind;
+  label: string | null;
+}
+
+export interface ParsedMetadataSuggestion {
+  artist: string | null;
+  title: string | null;
+  mix: string | null;
+  cleanedItems: string[];
+  searchQuery: string;
+}
+
+export interface TrackMetadataUpdate {
+  title?: string | null;
+  artist?: string | null;
+  mix?: string | null;
+  releaseAlbum?: string | null;
+  label?: string | null;
+  year?: number | null;
+  bpm?: number | null;
+  musicalKey?: string | null;
+}
+
 export interface ResolvedTrackView {
   id: string;
   canonicalPath: string;
@@ -42,6 +71,13 @@ export interface ResolvedTrackView {
   folderPath: string;
   title: string | null;
   artist: string | null;
+  mix: string | null;
+  releaseAlbum: string | null;
+  label: string | null;
+  year: number | null;
+  bpm: number | null;
+  musicalKey: string | null;
+  sourceLinks: SourceLink[];
   durationSecs: number | null;
   format: string;
   detectedContainer: string | null;
@@ -402,6 +438,37 @@ export function convertTracksInPlace(
 
 export function cancelConversion(): Promise<void> {
   return invoke<void>('cancel_conversion');
+}
+
+export function suggestTrackMetadata(trackId: string): Promise<ParsedMetadataSuggestion> {
+  return invoke<ParsedMetadataSuggestion>('suggest_track_metadata', { trackId });
+}
+
+export function updateTrackMetadata(
+  trackId: string,
+  update: TrackMetadataUpdate,
+): Promise<WorkspaceSnapshot> {
+  return invoke<WorkspaceSnapshot>('update_track_metadata', { trackId, update });
+}
+
+export function addTrackSourceLink(
+  trackId: string,
+  provider: string,
+  url: string,
+  kind: SourceLinkKind,
+  label: string | null,
+): Promise<WorkspaceSnapshot> {
+  return invoke<WorkspaceSnapshot>('add_track_source_link', {
+    trackId,
+    provider,
+    url,
+    kind,
+    label,
+  });
+}
+
+export function removeTrackSourceLink(trackId: string, linkId: string): Promise<WorkspaceSnapshot> {
+  return invoke<WorkspaceSnapshot>('remove_track_source_link', { trackId, linkId });
 }
 
 export function formatBytes(bytes: number): string {

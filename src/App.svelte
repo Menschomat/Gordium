@@ -4,6 +4,7 @@
   import X from 'phosphor-svelte/lib/X';
   import {
     applyResolution,
+    addTrackSourceLink,
     assignTrackGenre,
     cancelConversion,
     convertTracksInPlace,
@@ -23,20 +24,26 @@
     previewRemoveRoot,
     previewResolution,
     removeRoot,
+    removeTrackSourceLink,
     renameGenre,
     rescanLibrary,
     retryTrackAvailability,
     seedExampleGenres,
     setPinnedGenres,
+    suggestTrackMetadata,
     trashTrack,
     undoLastAction,
     updateRule,
+    updateTrackMetadata,
     type ConversionPreview,
     type ConversionReport,
     type ConversionTargetFormat,
     type ImpactPreview,
+    type ParsedMetadataSuggestion,
     type ResolutionRequest,
     type RuleKind,
+    type SourceLinkKind,
+    type TrackMetadataUpdate,
     type WorkspaceSnapshot,
   } from '$lib/features/workspace/api/workspace';
   import {
@@ -311,6 +318,43 @@
     await runAction(() => cancelConversion());
   }
 
+  function handleSuggestMetadata(trackId: string): Promise<ParsedMetadataSuggestion | null> {
+    return runAction(() => suggestTrackMetadata(trackId));
+  }
+
+  async function handleSaveMetadata(
+    trackId: string,
+    update: TrackMetadataUpdate,
+  ): Promise<boolean> {
+    const next = await runAction(() => updateTrackMetadata(trackId, update));
+    if (!next) return false;
+    snapshot = next;
+    showStatus('Updated track metadata.');
+    return true;
+  }
+
+  async function handleAddSourceLink(
+    trackId: string,
+    provider: string,
+    url: string,
+    kind: SourceLinkKind,
+    label: string | null,
+  ): Promise<boolean> {
+    const next = await runAction(() => addTrackSourceLink(trackId, provider, url, kind, label));
+    if (!next) return false;
+    snapshot = next;
+    showStatus(`Saved ${provider} source link.`);
+    return true;
+  }
+
+  async function handleRemoveSourceLink(trackId: string, linkId: string) {
+    const next = await runAction(() => removeTrackSourceLink(trackId, linkId));
+    if (next) {
+      snapshot = next;
+      showStatus('Removed source link.');
+    }
+  }
+
   function handleInspectGenre(genreId: string) {
     libraryGenreId = genreId;
     activeTab = 'library';
@@ -498,6 +542,10 @@
         onPreviewConvert={handlePreviewConvert}
         onRunConvert={handleRunConvert}
         onCancelConvert={handleCancelConvert}
+        onSuggestMetadata={handleSuggestMetadata}
+        onSaveMetadata={handleSaveMetadata}
+        onAddSourceLink={handleAddSourceLink}
+        onRemoveSourceLink={handleRemoveSourceLink}
       />
     {:else if activeTab === 'genres'}
       <GenreManagerView

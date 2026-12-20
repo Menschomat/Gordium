@@ -46,6 +46,13 @@ function makeLibrarySnapshot(): WorkspaceSnapshot {
         folderPath: '/music',
         title: 'Deep Cut',
         artist: 'DJ A',
+        mix: null,
+        releaseAlbum: null,
+        label: null,
+        year: null,
+        bpm: null,
+        musicalKey: null,
+        sourceLinks: [],
         durationSecs: 180,
         format: 'AIFF',
         detectedContainer: 'AIFF',
@@ -75,6 +82,13 @@ function makeLibrarySnapshot(): WorkspaceSnapshot {
         folderPath: '/music/crate',
         title: 'Drum Call',
         artist: 'DJ B',
+        mix: null,
+        releaseAlbum: null,
+        label: null,
+        year: null,
+        bpm: null,
+        musicalKey: null,
+        sourceLinks: [],
         durationSecs: 200,
         format: 'MP3',
         detectedContainer: 'MP3',
@@ -117,6 +131,10 @@ function defaultConvertProps() {
     onPreviewConvert: vi.fn().mockResolvedValue(null),
     onRunConvert: vi.fn().mockResolvedValue(null),
     onCancelConvert: vi.fn().mockResolvedValue(undefined),
+    onSuggestMetadata: vi.fn().mockResolvedValue(null),
+    onSaveMetadata: vi.fn().mockResolvedValue(true),
+    onAddSourceLink: vi.fn().mockResolvedValue(true),
+    onRemoveSourceLink: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -218,6 +236,13 @@ describe('LibraryView', () => {
           folderPath: '/music',
           title: 'Legacy Track',
           artist: 'Old Rig',
+          mix: null,
+          releaseAlbum: null,
+          label: null,
+          year: null,
+          bpm: null,
+          musicalKey: null,
+          sourceLinks: [],
           durationSecs: 150,
           format: 'WAV',
           detectedContainer: 'WAV',
@@ -320,6 +345,10 @@ describe('LibraryView', () => {
       onPreviewConvert,
       onRunConvert,
       onCancelConvert: vi.fn().mockResolvedValue(undefined),
+      onSuggestMetadata: vi.fn().mockResolvedValue(null),
+      onSaveMetadata: vi.fn().mockResolvedValue(true),
+      onAddSourceLink: vi.fn().mockResolvedValue(true),
+      onRemoveSourceLink: vi.fn().mockResolvedValue(undefined),
     });
 
     // Click the WAV row to open its details in the right Inspector
@@ -375,5 +404,52 @@ describe('LibraryView', () => {
     await user.click(screen.getByRole('button', { name: /crate/i }));
     expect(screen.getByText('Drum Call')).toBeInTheDocument();
     expect(screen.queryByText('Deep Cut')).not.toBeInTheDocument();
+  });
+
+  it('opens Metadata Workbench from Inspector, applies suggestions, and saves selected fields', async () => {
+    const user = userEvent.setup();
+    const onSuggestMetadata = vi.fn().mockResolvedValue({
+      artist: 'DJ A',
+      title: 'Deep Cut',
+      mix: 'Extended Edit',
+      cleanedItems: ['Removed promo marker [PREMIERE]'],
+      searchQuery: 'DJ A Deep Cut Extended Edit',
+    });
+    const onSaveMetadata = vi.fn().mockResolvedValue(true);
+
+    render(LibraryView, {
+      snapshot: makeLibrarySnapshot(),
+      selectedRootId: '',
+      selectedGenreId: '',
+      directOnly: false,
+      searchQuery: '',
+      isBusy: false,
+      onSelectRoot: vi.fn(),
+      onSelectGenre: vi.fn(),
+      onToggleDirectOnly: vi.fn(),
+      onSearchChange: vi.fn(),
+      onImportDialog: vi.fn(),
+      onImportPath: vi.fn(),
+      onRescan: vi.fn(),
+      onPreviewRemoveRoot: vi.fn().mockResolvedValue(null),
+      onRemoveRoot: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn(),
+      onGoToSwipe: vi.fn(),
+      onGoToReview: vi.fn(),
+      ...defaultConvertProps(),
+      onSuggestMetadata,
+      onSaveMetadata,
+    });
+
+    await user.click(screen.getByText('Deep Cut'));
+    await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
+    expect(await screen.findByRole('dialog', { name: 'Metadata Workbench' })).toBeInTheDocument();
+    expect(onSuggestMetadata).toHaveBeenCalledWith('t-house');
+    expect(await screen.findByText(/Removed promo marker/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Save selected fields' }));
+    expect(onSaveMetadata).toHaveBeenCalledWith('t-house', {
+      mix: 'Extended Edit',
+    });
   });
 });

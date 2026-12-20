@@ -673,3 +673,137 @@ fn acceptance_l1_l2_stream_facts_extension_mismatch_and_reconnect() {
         Some(house.id.as_str())
     );
 }
+
+#[test]
+fn acceptance_m1_m2_offline_parser_metadata_edit_source_links_and_undo() {
+    use super::metadata::suggest_metadata_from_filename;
+    use super::model::{SourceLinkKind, TrackMetadataUpdate};
+
+    // Parser strips promo markers & track number while preserving mix/version label.
+    let parsed = suggest_metadata_from_filename(
+        "01 - [PREMIERE] DJ_Solar - Night_Drive (Extended Edit) [FREE DL].wav",
+        None,
+        None,
+    );
+    assert_eq!(parsed.artist.as_deref(), Some("DJ Solar"));
+    assert_eq!(parsed.title.as_deref(), Some("Night Drive"));
+    assert_eq!(parsed.mix.as_deref(), Some("Extended Edit"));
+    assert!(!parsed.cleaned_items.is_empty());
+
+    let suite = build_fixture_suite();
+    let store = LibraryStore::open(suite.state_path.clone()).unwrap();
+    let (_, snap) = store
+        .import_root(suite.parent_root.to_str().unwrap())
+        .unwrap();
+
+    // Test on unlocked AIFF and locked WAV.
+    let aiff = snap
+        .tracks
+        .iter()
+        .find(|t| t.filename == "untagged_a.aiff")
+        .unwrap()
+        .clone();
+    let wav = snap
+        .tracks
+        .iter()
+        .find(|t| t.filename == "legacy_track.wav")
+        .unwrap()
+        .clone();
+
+    // Update AIFF metadata and verify on-disk tag write.
+    let after_aiff = store
+        .update_track_metadata(
+            &aiff.id,
+            TrackMetadataUpdate {
+                title: Some("Dawn Breaker".to_owned()),
+                artist: Some("Koa".to_owned()),
+                mix: Some("Extended Edit".to_owned()),
+                release_album: Some("Sunrise EP".to_owned()),
+                label: Some("Deep Cut Records".to_owned()),
+                year: Some(2025),
+                bpm: Some(126.0),
+                musical_key: Some("8A".to_owned()),
+            },
+        )
+        .unwrap();
+    let updated_aiff = after_aiff.tracks.iter().find(|t| t.id == aiff.id).unwrap();
+    assert_eq!(updated_aiff.title.as_deref(), Some("Dawn Breaker"));
+    assert_eq!(updated_aiff.mix.as_deref(), Some("Extended Edit"));
+    assert_eq!(updated_aiff.bpm, Some(126.0));
+    let probed_aiff = read_track_metadata(&suite.parent_root.join("untagged_a.aiff"));
+    assert_eq!(probed_aiff.artist.as_deref(), Some("Koa"));
+    assert_eq!(
+        probed_aiff.title.as_deref(),
+        Some("Dawn Breaker (Extended Edit)")
+    );
+
+    // Updating with None fields never blanks existing values.
+    let after_partial = store
+        .update_track_metadata(
+            &aiff.id,
+            TrackMetadataUpdate {
+                label: Some("Sunrise Music".to_owned()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let partial_aiff = after_partial
+        .tracks
+        .iter()
+        .find(|t| t.id == aiff.id)
+        .unwrap();
+    assert_eq!(partial_aiff.artist.as_deref(), Some("Koa"));
+    assert_eq!(partial_aiff.label.as_deref(), Some("Sunrise Music"));
+
+    // Undo reverts the partial label change.
+    let after_undo = store.undo().unwrap();
+    let undone_aiff = after_undo
+        .snapshot
+        .tracks
+        .iter()
+        .find(|t| t.id == aiff.id)
+        .unwrap();
+    assert_eq!(undone_aiff.label.as_deref(), Some("Deep Cut Records"));
+
+    // Reject invalid URL scheme.
+    assert!(
+        store
+            .add_track_source_link(
+                &wav.id,
+                "SoundCloud",
+                "javascript:alert(1)",
+                SourceLinkKind::ExactRecording,
+                None,
+            )
+            .is_err()
+    );
+
+    // Save valid source link on locked WAV (never touches WAV bytes on disk).
+    let wav_hash_before = sha256_file(&suite.parent_root.join("legacy_track.wav"));
+    let after_link = store
+        .add_track_source_link(
+            &wav.id,
+            "SoundCloud",
+            "https://soundcloud.com/example/legacy-track",
+            SourceLinkKind::ExactRecording,
+            Some("Confirmed release".to_owned()),
+        )
+        .unwrap();
+    let wav_with_link = after_link.tracks.iter().find(|t| t.id == wav.id).unwrap();
+    assert_eq!(wav_with_link.source_links.len(), 1);
+    assert_eq!(
+        wav_hash_before,
+        sha256_file(&suite.parent_root.join("legacy_track.wav"))
+    );
+
+    // Persistence across reopen.
+    drop(store);
+    let reopened = LibraryStore::open(suite.state_path.clone()).unwrap();
+    let reopened_snap = reopened.get_snapshot().unwrap();
+    let wav_reopened = reopened_snap
+        .tracks
+        .iter()
+        .find(|t| t.id == wav.id)
+        .unwrap();
+    assert_eq!(wav_reopened.source_links.len(), 1);
+}

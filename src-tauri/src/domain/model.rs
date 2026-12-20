@@ -19,6 +19,24 @@ pub enum TrackAvailability {
     Unreadable { reason: String },
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceLinkKind {
+    Search,
+    ExactRecording,
+    RelatedVersion,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceLink {
+    pub id: String,
+    pub provider: String,
+    pub url: String,
+    pub kind: SourceLinkKind,
+    pub label: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackRecord {
@@ -29,6 +47,20 @@ pub struct TrackRecord {
     pub folder_path: String,
     pub title: Option<String>,
     pub artist: Option<String>,
+    #[serde(default)]
+    pub mix: Option<String>,
+    #[serde(default)]
+    pub release_album: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub year: Option<u32>,
+    #[serde(default)]
+    pub bpm: Option<f32>,
+    #[serde(default)]
+    pub musical_key: Option<String>,
+    #[serde(default)]
+    pub source_links: Vec<SourceLink>,
     pub duration_secs: Option<f64>,
     pub format: String,
     #[serde(default)]
@@ -170,6 +202,13 @@ pub struct ResolvedTrackView {
     pub folder_path: String,
     pub title: Option<String>,
     pub artist: Option<String>,
+    pub mix: Option<String>,
+    pub release_album: Option<String>,
+    pub label: Option<String>,
+    pub year: Option<u32>,
+    pub bpm: Option<f32>,
+    pub musical_key: Option<String>,
+    pub source_links: Vec<SourceLink>,
     pub duration_secs: Option<f64>,
     pub format: String,
     pub detected_container: Option<String>,
@@ -318,4 +357,27 @@ pub struct UndoResult {
     pub undone_label: String,
     pub preserved_genre_names: Vec<String>,
     pub snapshot: WorkspaceSnapshot,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParsedMetadataSuggestion {
+    pub artist: Option<String>,
+    pub title: Option<String>,
+    pub mix: Option<String>,
+    pub cleaned_items: Vec<String>,
+    pub search_query: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackMetadataUpdate {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub mix: Option<String>,
+    pub release_album: Option<String>,
+    pub label: Option<String>,
+    pub year: Option<u32>,
+    pub bpm: Option<f32>,
+    pub musical_key: Option<String>,
 }

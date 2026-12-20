@@ -9,12 +9,14 @@ use walkdir::WalkDir;
 
 use super::audio::{
     extract_waveform, format_label_for_path, is_id3_standard_format, is_supported_audio_extension,
-    read_track_metadata, write_genre_tags_to_file,
+    read_track_metadata, write_genre_tags_to_file, write_metadata_to_file,
 };
+use super::metadata::{build_source_link, suggest_metadata_from_filename};
 use super::model::{
     GenreNode, GenreRule, ImpactPreview, ImportRoot, ImportSummary, LibraryState,
-    MAX_PINNED_GENRES, RescanSummary, ResolutionAction, ResolutionRequest, RuleKind,
-    SCHEMA_VERSION, TrackAvailability, TrackRecord, UndoResult, WaveformData, WorkspaceSnapshot,
+    MAX_PINNED_GENRES, ParsedMetadataSuggestion, RescanSummary, ResolutionAction,
+    ResolutionRequest, RuleKind, SCHEMA_VERSION, SourceLinkKind, TrackAvailability,
+    TrackMetadataUpdate, TrackRecord, UndoResult, WaveformData, WorkspaceSnapshot,
 };
 use super::resolution::{
     clean_display_name, collect_descendant_ids, compute_workspace_views, normalize_label,
@@ -338,6 +340,13 @@ impl LibraryStore {
                     folder_path: file.folder_path,
                     title: file.info.title,
                     artist: file.info.artist,
+                    mix: None,
+                    release_album: None,
+                    label: None,
+                    year: None,
+                    bpm: None,
+                    musical_key: None,
+                    source_links: Vec::new(),
                     duration_secs: file.info.duration_secs,
                     format: file.format,
                     detected_container: file.info.detected_container,
@@ -632,6 +641,13 @@ impl LibraryStore {
                 folder_path,
                 title: info.title,
                 artist: info.artist,
+                mix: None,
+                release_album: None,
+                label: None,
+                year: None,
+                bpm: None,
+                musical_key: None,
+                source_links: Vec::new(),
                 duration_secs: info.duration_secs,
                 format,
                 detected_container: info.detected_container,
@@ -1770,6 +1786,180 @@ impl LibraryStore {
         }
 
         Ok((report, Self::build_snapshot(&inner)))
+    }
+
+    pub fn suggest_track_metadata(
+        &self,
+        track_id: &str,
+    ) -> Result<ParsedMetadataSuggestion, String> {
+        let inner = self.lock()?;
+        let track = inner
+            .state
+            .tracks
+            .iter()
+            .find(|t| t.id == track_id)
+            .ok_or_else(|| "Track not found.".to_owned())?;
+        Ok(suggest_metadata_from_filename(
+            &track.filename,
+            track.artist.as_deref(),
+            track.title.as_deref(),
+        ))
+    }
+
+    /// Updates selected metadata fields on a track. Never blanks an existing value with `None`.
+    /// For unlocked standard formats, also writes title/artist/album/year directly in place.
+    pub fn update_track_metadata(
+        &self,
+        track_id: &str,
+        update: TrackMetadataUpdate,
+    ) -> Result<WorkspaceSnapshot, String> {
+        let mut inner = self.lock()?;
+        let before = inner.state.clone();
+        let track = inner
+            .state
+            .tracks
+            .iter_mut()
+            .find(|t| t.id == track_id)
+            .ok_or_else(|| "Track not found.".to_owned())?;
+
+        let clean_opt = |opt: Option<String>| -> Option<String> {
+            opt.map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|s| !s.is_empty())
+        };
+
+        let next_title = clean_opt(update.title);
+        let next_artist = clean_opt(update.artist);
+        let next_mix = clean_opt(update.mix);
+        let next_album = clean_opt(update.release_album);
+        let next_label = clean_opt(update.label);
+        let next_key = clean_opt(update.musical_key);
+        let next_year = update.year.filter(|&y| (1900..=2100).contains(&y));
+        let next_bpm = update
+            .bpm
+            .filter(|&b| b.is_finite() && (20.0..=400.0).contains(&b));
+
+        if let Some(ref v) = next_title {
+            track.title = Some(v.clone());
+        }
+        if let Some(ref v) = next_artist {
+            track.artist = Some(v.clone());
+        }
+        if let Some(ref v) = next_mix {
+            track.mix = Some(v.clone());
+        }
+        if let Some(ref v) = next_album {
+            track.release_album = Some(v.clone());
+        }
+        if let Some(ref v) = next_label {
+            track.label = Some(v.clone());
+        }
+        if let Some(y) = next_year {
+            track.year = Some(y);
+        }
+        if let Some(b) = next_bpm {
+            track.bpm = Some(b);
+        }
+        if let Some(ref v) = next_key {
+            track.musical_key = Some(v.clone());
+        }
+
+        if is_id3_standard_format(&track.format)
+            && track.availability == TrackAvailability::Available
+        {
+            let p = Path::new(&track.canonical_path);
+            if p.exists() {
+                let effective_title = match (track.title.as_deref(), track.mix.as_deref()) {
+                    (Some(t), Some(m))
+                        if !t.to_ascii_lowercase().contains(&m.to_ascii_lowercase()) =>
+                    {
+                        Some(format!("{t} ({m})"))
+                    }
+                    (Some(t), _) => Some(t.to_owned()),
+                    _ => None,
+                };
+                write_metadata_to_file(
+                    p,
+                    effective_title.as_deref(),
+                    track.artist.as_deref(),
+                    track.release_album.as_deref(),
+                    track.year,
+                )?;
+            }
+        }
+
+        let track_name = track
+            .title
+            .clone()
+            .unwrap_or_else(|| track.filename.clone());
+        Self::commit(
+            &mut inner,
+            Some(format!("Update metadata for \"{track_name}\"")),
+            Vec::new(),
+            before,
+        )?;
+        Ok(Self::build_snapshot(&inner))
+    }
+
+    pub fn add_track_source_link(
+        &self,
+        track_id: &str,
+        provider: &str,
+        url: &str,
+        kind: SourceLinkKind,
+        label: Option<String>,
+    ) -> Result<WorkspaceSnapshot, String> {
+        let link = build_source_link(provider, url, kind, label)?;
+        let mut inner = self.lock()?;
+        let before = inner.state.clone();
+        let track = inner
+            .state
+            .tracks
+            .iter_mut()
+            .find(|t| t.id == track_id)
+            .ok_or_else(|| "Track not found.".to_owned())?;
+        let track_name = track
+            .title
+            .clone()
+            .unwrap_or_else(|| track.filename.clone());
+        track.source_links.push(link);
+        Self::commit(
+            &mut inner,
+            Some(format!("Add source link to \"{track_name}\"")),
+            Vec::new(),
+            before,
+        )?;
+        Ok(Self::build_snapshot(&inner))
+    }
+
+    pub fn remove_track_source_link(
+        &self,
+        track_id: &str,
+        link_id: &str,
+    ) -> Result<WorkspaceSnapshot, String> {
+        let mut inner = self.lock()?;
+        let before = inner.state.clone();
+        let track = inner
+            .state
+            .tracks
+            .iter_mut()
+            .find(|t| t.id == track_id)
+            .ok_or_else(|| "Track not found.".to_owned())?;
+        let track_name = track
+            .title
+            .clone()
+            .unwrap_or_else(|| track.filename.clone());
+        let len_before = track.source_links.len();
+        track.source_links.retain(|l| l.id != link_id);
+        if track.source_links.len() == len_before {
+            return Err("Source link not found.".to_owned());
+        }
+        Self::commit(
+            &mut inner,
+            Some(format!("Remove source link from \"{track_name}\"")),
+            Vec::new(),
+            before,
+        )?;
+        Ok(Self::build_snapshot(&inner))
     }
 
     pub fn set_pinned_genres(&self, genre_ids: Vec<String>) -> Result<WorkspaceSnapshot, String> {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
   import MusicNote from 'phosphor-svelte/lib/MusicNote';
+  import NotePencil from 'phosphor-svelte/lib/NotePencil';
   import X from 'phosphor-svelte/lib/X';
   import {
     formatBitrate,
@@ -17,12 +18,14 @@
     track: ResolvedTrackView | null;
     genreById: Map<string, GenreView>;
     isBusy: boolean;
+    onEditMetadata: (trackId: string) => void;
     onConvertTrack: (trackId: string) => void;
     onRetryTrack: (trackId: string) => void;
     onClose: () => void;
   }
 
-  let { track, genreById, isBusy, onConvertTrack, onRetryTrack, onClose }: Props = $props();
+  let { track, genreById, isBusy, onEditMetadata, onConvertTrack, onRetryTrack, onClose }: Props =
+    $props();
 
   function effectiveGenreText(t: ResolvedTrackView): { text: string; tone: string } {
     const res = t.resolution;
@@ -102,13 +105,25 @@
             <MusicNote size={40} weight="thin" aria-hidden="true" />
           </div>
         {/if}
-        <div class="min-w-0">
-          <div class="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">
-            {trackDisplayTitle(track)}
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+              {trackDisplayTitle(track)}
+            </div>
+            <div class="truncate text-neutral-500 dark:text-neutral-400">
+              {track.artist ?? 'Unknown artist'}
+            </div>
           </div>
-          <div class="truncate text-neutral-500 dark:text-neutral-400">
-            {track.artist ?? 'Unknown artist'}
-          </div>
+          <button
+            type="button"
+            disabled={isBusy}
+            aria-label="Edit metadata"
+            title="Open Metadata Workbench"
+            onclick={() => onEditMetadata(track.id)}
+            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-neutral-300 text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+          >
+            <NotePencil size={14} aria-hidden="true" />
+          </button>
         </div>
       </div>
 
@@ -262,6 +277,47 @@
           <dd class="text-neutral-900 dark:text-neutral-100">{formatBytes(track.fileSize)}</dd>
         </dl>
       </div>
+
+      <!-- Metadata & Source links -->
+      {#if track.mix || track.releaseAlbum || track.label || track.year || track.bpm || track.musicalKey || track.sourceLinks.length > 0}
+        <div class="flex flex-col gap-1.5">
+          <h3 class="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">
+            Details
+          </h3>
+          <dl class="grid grid-cols-[90px_1fr] gap-y-1.5 tabular-nums">
+            {#if track.mix}
+              <dt class="text-neutral-500 dark:text-neutral-400">Mix</dt>
+              <dd class="text-neutral-900 dark:text-neutral-100">{track.mix}</dd>
+            {/if}
+            {#if track.releaseAlbum}
+              <dt class="text-neutral-500 dark:text-neutral-400">Release</dt>
+              <dd class="text-neutral-900 dark:text-neutral-100">{track.releaseAlbum}</dd>
+            {/if}
+            {#if track.label}
+              <dt class="text-neutral-500 dark:text-neutral-400">Label</dt>
+              <dd class="text-neutral-900 dark:text-neutral-100">{track.label}</dd>
+            {/if}
+            {#if track.year}
+              <dt class="text-neutral-500 dark:text-neutral-400">Year</dt>
+              <dd class="text-neutral-900 dark:text-neutral-100">{track.year}</dd>
+            {/if}
+            {#if track.bpm}
+              <dt class="text-neutral-500 dark:text-neutral-400">BPM</dt>
+              <dd class="text-neutral-900 dark:text-neutral-100">{track.bpm}</dd>
+            {/if}
+            {#if track.musicalKey}
+              <dt class="text-neutral-500 dark:text-neutral-400">Key</dt>
+              <dd class="text-neutral-900 dark:text-neutral-100">{track.musicalKey}</dd>
+            {/if}
+            {#if track.sourceLinks.length > 0}
+              <dt class="text-neutral-500 dark:text-neutral-400">Sources</dt>
+              <dd class="text-neutral-900 dark:text-neutral-100">
+                {track.sourceLinks.map((l) => l.provider).join(', ')}
+              </dd>
+            {/if}
+          </dl>
+        </div>
+      {/if}
 
       <!-- Path -->
       <div class="flex flex-col gap-1">

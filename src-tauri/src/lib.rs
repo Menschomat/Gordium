@@ -62,6 +62,10 @@ pub fn run() {
             commands::convert::preview_convert_tracks,
             commands::convert::convert_tracks_in_place,
             commands::convert::cancel_conversion,
+            commands::metadata::suggest_track_metadata,
+            commands::metadata::update_track_metadata,
+            commands::metadata::add_track_source_link,
+            commands::metadata::remove_track_source_link,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
