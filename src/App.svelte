@@ -460,12 +460,12 @@
   >
     <div class="flex items-center gap-4">
       <div class="flex items-center gap-2">
-        <span
+        <img
+          src="/gordium-logo.png"
+          alt=""
           aria-hidden="true"
-          class="inline-flex h-6 w-6 items-center justify-center rounded-md bg-amber-600/15 text-xs font-bold text-amber-700 dark:text-amber-300"
-        >
-          G
-        </span>
+          class="h-6 w-6 rounded-md object-cover ring-1 ring-neutral-700/60"
+        />
         <h1 class="text-sm font-semibold tracking-tight">Gordium</h1>
       </div>
 
