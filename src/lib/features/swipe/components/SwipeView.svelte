@@ -750,14 +750,13 @@
       <h3 class="text-sm font-semibold">Pinned genre buttons (up to 6)</h3>
       <ul class="mt-3 max-h-64 space-y-1 overflow-y-auto text-sm">
         {#each snapshot.genres as g (g.id)}
-          {@const pinned = snapshot.pinnedGenreIds.includes(g.id)}
           <li>
             <label
               class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800"
             >
               <input
                 type="checkbox"
-                checked={pinned}
+                checked={snapshot.pinnedGenreIds.includes(g.id)}
                 onchange={() => void togglePin(g.id)}
                 class="accent-amber-600"
               />

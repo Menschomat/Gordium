@@ -156,7 +156,6 @@
         class="mt-4 min-h-0 flex-1 divide-y divide-neutral-200 overflow-y-auto rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"
       >
         {#each snapshot.roots as root (root.id)}
-          {@const stats = rootStats(root)}
           <li class="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
             <div class="min-w-0 flex-1">
               <div class="truncate font-medium text-neutral-900 dark:text-neutral-100">
@@ -166,10 +165,10 @@
                 {root.path}
               </div>
               <div class="mt-0.5 text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
-                {stats.total} track{stats.total === 1 ? '' : 's'}
-                {#if stats.unavailable > 0}
+                {rootStats(root).total} track{rootStats(root).total === 1 ? '' : 's'}
+                {#if rootStats(root).unavailable > 0}
                   · <span class="text-red-600 dark:text-red-400">
-                    {stats.unavailable} unavailable
+                    {rootStats(root).unavailable} unavailable
                   </span>
                 {/if}
               </div>

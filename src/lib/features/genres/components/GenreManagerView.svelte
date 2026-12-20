@@ -510,20 +510,19 @@
         class="min-h-0 flex-1 divide-y divide-neutral-200/80 overflow-y-auto rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800/80 dark:border-neutral-800 dark:bg-neutral-900"
       >
         {#each orderedTreeRows as row (row.genre.id)}
-          {@const g = row.genre}
           <li
             draggable="true"
-            ondragstart={() => (draggingGenreId = g.id)}
+            ondragstart={() => (draggingGenreId = row.genre.id)}
             ondragend={() => (draggingGenreId = null)}
             ondragover={(e) => e.preventDefault()}
             ondrop={(e) => {
               e.preventDefault();
-              void handleDropOnGenre(g.id);
+              void handleDropOnGenre(row.genre.id);
             }}
             class="flex flex-wrap items-center gap-2 px-3 py-2 text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800/40"
             style={`padding-left: ${0.75 + row.depth * 1.25}rem;`}
           >
-            {#if renamingId === g.id}
+            {#if renamingId === row.genre.id}
               <input
                 type="text"
                 aria-label="Rename genre"
@@ -532,7 +531,7 @@
               />
               <button
                 type="button"
-                onclick={() => void handleRenameSubmit(g.id)}
+                onclick={() => void handleRenameSubmit(row.genre.id)}
                 class="rounded bg-amber-600 px-2 py-1 text-xs text-white"
               >
                 Save
@@ -547,23 +546,23 @@
             {:else}
               <button
                 type="button"
-                onclick={() => onInspectGenreInLibrary(g.id)}
+                onclick={() => onInspectGenreInLibrary(row.genre.id)}
                 class="font-medium text-neutral-900 hover:underline dark:text-neutral-100"
               >
-                {genreDisplayLabel(g)}
+                {genreDisplayLabel(row.genre)}
               </button>
               <span class="text-xs text-neutral-500 tabular-nums dark:text-neutral-400">
-                {g.directCount} direct · {g.inclusiveCount} total
+                {row.genre.directCount} direct · {row.genre.inclusiveCount} total
               </span>
 
               <div class="ml-auto flex items-center gap-1 text-xs">
                 <button
                   type="button"
                   aria-label="Rename"
-                  title={`Rename "${g.name}"`}
+                  title={`Rename "${row.genre.name}"`}
                   onclick={() => {
-                    renamingId = g.id;
-                    renameDraft = g.name;
+                    renamingId = row.genre.id;
+                    renameDraft = row.genre.name;
                   }}
                   class="inline-flex h-7 w-7 items-center justify-center rounded border border-neutral-300 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
                 >
@@ -572,10 +571,10 @@
                 <button
                   type="button"
                   aria-label="Move to"
-                  title={`Move "${g.name}" to another parent`}
+                  title={`Move "${row.genre.name}" to another parent`}
                   onclick={() => {
-                    movingId = movingId === g.id ? null : g.id;
-                    moveParentDraft = g.parentId ?? '';
+                    movingId = movingId === row.genre.id ? null : row.genre.id;
+                    moveParentDraft = row.genre.parentId ?? '';
                   }}
                   class="inline-flex h-7 w-7 items-center justify-center rounded border border-neutral-300 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
                 >
@@ -584,9 +583,9 @@
                 <button
                   type="button"
                   aria-label="Merge"
-                  title={`Merge "${g.name}" into another genre`}
+                  title={`Merge "${row.genre.name}" into another genre`}
                   onclick={() => {
-                    mergeSourceId = mergeSourceId === g.id ? null : g.id;
+                    mergeSourceId = mergeSourceId === row.genre.id ? null : row.genre.id;
                     mergeTargetId = '';
                   }}
                   class="inline-flex h-7 w-7 items-center justify-center rounded border border-neutral-300 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
@@ -596,9 +595,9 @@
                 <button
                   type="button"
                   aria-label="Remove"
-                  title={`Remove "${g.name}"`}
+                  title={`Remove "${row.genre.name}"`}
                   onclick={() => {
-                    deleteSourceId = deleteSourceId === g.id ? null : g.id;
+                    deleteSourceId = deleteSourceId === row.genre.id ? null : row.genre.id;
                     deleteReassignId = '';
                   }}
                   class="inline-flex h-7 w-7 items-center justify-center rounded border border-red-300 text-red-700 hover:bg-red-50 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/40"
@@ -608,7 +607,7 @@
               </div>
             {/if}
 
-            {#if movingId === g.id}
+            {#if movingId === row.genre.id}
               <div class="mt-1 flex w-full items-center gap-2 text-xs">
                 <select
                   aria-label="Destination parent"
@@ -616,13 +615,13 @@
                   class="rounded border border-neutral-300 bg-white px-2 py-1 dark:border-neutral-700 dark:bg-neutral-900"
                 >
                   <option value="">Top level</option>
-                  {#each snapshot.genres.filter((x) => x.id !== g.id) as opt (opt.id)}
+                  {#each snapshot.genres.filter((x) => x.id !== row.genre.id) as opt (opt.id)}
                     <option value={opt.id}>{opt.fullPath}</option>
                   {/each}
                 </select>
                 <button
                   type="button"
-                  onclick={() => void handleMoveSubmit(g.id)}
+                  onclick={() => void handleMoveSubmit(row.genre.id)}
                   class="rounded bg-neutral-900 px-2.5 py-1 text-white dark:bg-neutral-100 dark:text-neutral-950"
                 >
                   Move
@@ -630,7 +629,7 @@
               </div>
             {/if}
 
-            {#if mergeSourceId === g.id}
+            {#if mergeSourceId === row.genre.id}
               <div class="mt-1 flex w-full items-center gap-2 text-xs">
                 <select
                   aria-label="Merge target genre"
@@ -638,14 +637,14 @@
                   class="rounded border border-neutral-300 bg-white px-2 py-1 dark:border-neutral-700 dark:bg-neutral-900"
                 >
                   <option value="">Select target…</option>
-                  {#each snapshot.genres.filter((x) => x.id !== g.id) as opt (opt.id)}
+                  {#each snapshot.genres.filter((x) => x.id !== row.genre.id) as opt (opt.id)}
                     <option value={opt.id}>{opt.fullPath}</option>
                   {/each}
                 </select>
                 <button
                   type="button"
                   disabled={!mergeTargetId}
-                  onclick={() => void openMergePreview(g.id)}
+                  onclick={() => void openMergePreview(row.genre.id)}
                   class="rounded bg-amber-600 px-2.5 py-1 text-white disabled:opacity-50"
                 >
                   Preview merge
@@ -653,7 +652,7 @@
               </div>
             {/if}
 
-            {#if deleteSourceId === g.id}
+            {#if deleteSourceId === row.genre.id}
               <div class="mt-1 flex w-full items-center gap-2 text-xs">
                 <select
                   aria-label="Reassign tracks before removal"
@@ -661,13 +660,13 @@
                   class="rounded border border-neutral-300 bg-white px-2 py-1 dark:border-neutral-700 dark:bg-neutral-900"
                 >
                   <option value="">Return tracks to unresolved</option>
-                  {#each snapshot.genres.filter((x) => x.id !== g.id) as opt (opt.id)}
+                  {#each snapshot.genres.filter((x) => x.id !== row.genre.id) as opt (opt.id)}
                     <option value={opt.id}>Reassign to {opt.fullPath}</option>
                   {/each}
                 </select>
                 <button
                   type="button"
-                  onclick={() => void openDeletePreview(g.id)}
+                  onclick={() => void openDeletePreview(row.genre.id)}
                   class="rounded bg-red-600 px-2.5 py-1 text-white"
                 >
                   Preview removal
@@ -740,38 +739,36 @@
 
         <!-- Resolution panel -->
         {#if activeGroup}
-          {@const group = activeGroup}
           <div
             class="flex min-h-0 flex-col gap-4 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-4 md:col-span-8 dark:border-neutral-800 dark:bg-neutral-900"
           >
             <div>
               <h3 class="text-base font-semibold">
-                {#if group.kind === 'conflict'}
-                  Conflict for “{group.displayValue}”
+                {#if activeGroup.kind === 'conflict'}
+                  Conflict for “{activeGroup.displayValue}”
                 {:else}
-                  “{group.displayValue}” is not in your genres.
+                  “{activeGroup.displayValue}” is not in your genres.
                 {/if}
               </h3>
-              {#if group.conflictReason}
+              {#if activeGroup.conflictReason}
                 <p class="mt-1 text-xs text-amber-700 dark:text-amber-300">
-                  {group.conflictReason}
+                  {activeGroup.conflictReason}
                 </p>
               {/if}
-              {#if group.rawVariants.length > 1}
+              {#if activeGroup.rawVariants.length > 1}
                 <p class="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                  Raw variants: {group.rawVariants.join(' · ')}
+                  Raw variants: {activeGroup.rawVariants.join(' · ')}
                 </p>
               {/if}
-              {#if group.suggestedParentIds.length > 0}
+              {#if activeGroup.suggestedParentIds.length > 0}
                 <p class="mt-1 text-xs text-neutral-600 dark:text-neutral-300">
                   Possible parent suggestion (never automatic):
-                  {#each group.suggestedParentIds as pid (pid)}
-                    {@const pg = genreById.get(pid)}
-                    {#if pg}
+                  {#each activeGroup.suggestedParentIds as pid (pid)}
+                    {#if genreById.get(pid)}
                       <span
                         class="ml-1 rounded bg-neutral-100 px-1.5 py-0.5 font-medium dark:bg-neutral-800"
                       >
-                        {pg.fullPath}
+                        {genreById.get(pid)?.fullPath}
                       </span>
                     {/if}
                   {/each}
@@ -804,7 +801,7 @@
                 <button
                   type="button"
                   disabled={isBusy || !addNameDraft.trim() || selectedTrackIds.size === 0}
-                  onclick={() => void previewAddUnderParent(group)}
+                  onclick={() => void previewAddUnderParent(activeGroup)}
                   class="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-500 disabled:opacity-50"
                 >
                   Preview & add
@@ -838,7 +835,7 @@
                 <button
                   type="button"
                   disabled={isBusy || !assignGenreDraft || selectedTrackIds.size === 0}
-                  onclick={() => void previewAssignExisting(group)}
+                  onclick={() => void previewAssignExisting(activeGroup)}
                   class="rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-950"
                 >
                   Preview & assign
@@ -882,13 +879,13 @@
             <div class="flex items-center justify-between">
               <button
                 type="button"
-                onclick={() => decideLater(group.key)}
+                onclick={() => decideLater(activeGroup.key)}
                 class="rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
               >
                 Decide later
               </button>
               <span class="text-xs text-neutral-500 tabular-nums">
-                {selectedTrackIds.size} of {group.trackIds.length} selected
+                {selectedTrackIds.size} of {activeGroup.trackIds.length} selected
               </span>
             </div>
 
@@ -900,8 +897,8 @@
                 <label class="inline-flex cursor-pointer items-center gap-2 font-medium">
                   <input
                     type="checkbox"
-                    checked={selectedTrackIds.size === group.trackIds.length}
-                    onchange={() => toggleAllGroupTracks(group)}
+                    checked={selectedTrackIds.size === activeGroup.trackIds.length}
+                    onchange={() => toggleAllGroupTracks(activeGroup)}
                     class="accent-amber-600"
                   />
                   Select all tracks in group
@@ -910,9 +907,8 @@
               <ul
                 class="max-h-48 divide-y divide-neutral-200 overflow-y-auto dark:divide-neutral-800"
               >
-                {#each group.trackIds as tid (tid)}
-                  {@const t = trackById.get(tid)}
-                  {#if t}
+                {#each activeGroup.trackIds as tid (tid)}
+                  {#if trackById.get(tid)}
                     <li class="flex items-center gap-2 px-3 py-2 text-xs">
                       <input
                         type="checkbox"
@@ -921,9 +917,11 @@
                         class="accent-amber-600"
                       />
                       <span class="min-w-0 flex-1 truncate font-medium">
-                        {trackDisplayTitle(t)}
+                        {trackDisplayTitle(trackById.get(tid)!)}
                       </span>
-                      <span class="truncate text-neutral-500">{t.originalGenres.join('; ')}</span>
+                      <span class="truncate text-neutral-500">
+                        {trackById.get(tid)?.originalGenres.join('; ')}
+                      </span>
                     </li>
                   {/if}
                 {/each}
@@ -950,7 +948,6 @@
         class="min-h-0 flex-1 divide-y divide-neutral-200 overflow-y-auto rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900"
       >
         {#each snapshot.rules as rule (rule.id)}
-          {@const target = genreById.get(rule.targetGenreId)}
           <li class="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
             {#if editingRuleId === rule.id}
               <input
@@ -990,7 +987,9 @@
             {:else}
               <span class="font-medium">“{rule.sourceValue}”</span>
               <span class="text-neutral-400">→</span>
-              <span class="font-medium">{target?.fullPath ?? 'Unknown'}</span>
+              <span class="font-medium">
+                {genreById.get(rule.targetGenreId)?.fullPath ?? 'Unknown'}
+              </span>
               <span
                 class="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
               >

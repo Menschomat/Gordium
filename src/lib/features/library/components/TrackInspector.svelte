@@ -400,14 +400,15 @@
 
       <!-- Player compatibility -->
       {#if playerProfile && compatibility}
-        {@const badge = verdictBadge(compatibility.verdict)}
         <div class="flex flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
             <h3 class="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">
               {playerProfile.name}
             </h3>
-            <span class={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
-              {badge.label}
+            <span
+              class={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${verdictBadge(compatibility.verdict).cls}`}
+            >
+              {verdictBadge(compatibility.verdict).label}
             </span>
           </div>
           <p class="text-[11px] text-neutral-600 dark:text-neutral-400">{compatibility.summary}</p>

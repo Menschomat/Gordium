@@ -341,10 +341,11 @@
     {#if waveform && waveform.peaks.length > 0}
       <div class="flex h-14 w-full items-center gap-[2px]">
         {#each waveform.peaks as peak, i (i)}
-          {@const barRatio = i / waveform.peaks.length}
           <div
             class={`flex-1 rounded-full ${
-              barRatio <= progressFraction ? 'bg-amber-500' : 'bg-neutral-300 dark:bg-neutral-700'
+              i / waveform.peaks.length <= progressFraction
+                ? 'bg-amber-500'
+                : 'bg-neutral-300 dark:bg-neutral-700'
             }`}
             style={`height: ${Math.max(8, Math.round(peak * 100))}%;`}
           ></div>

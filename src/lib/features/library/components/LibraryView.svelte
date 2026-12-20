@@ -460,6 +460,9 @@
   const activeTrack = $derived(
     activeTrackId ? (snapshot.tracks.find((t) => t.id === activeTrackId) ?? null) : null,
   );
+  const metaTrack = $derived(
+    metadataTrackId ? (snapshot.tracks.find((t) => t.id === metadataTrackId) ?? null) : null,
+  );
 
   $effect(() => {
     const t = activeTrack;
@@ -1218,14 +1221,12 @@
             </thead>
             <tbody class="divide-y divide-neutral-200/80 dark:divide-neutral-800/80">
               {#each filteredTracks as track (track.id)}
-                {@const res = resolutionLabel(track)}
-                {@const compat = compatibilityByTrackId.get(track.id)}
                 <tr
                   onclick={() => (activeTrackId = track.id)}
                   class={`h-9 cursor-pointer ${
                     activeTrackId === track.id
                       ? 'bg-amber-500/10 dark:bg-amber-500/15'
-                      : compat?.verdict === 'incompatible'
+                      : compatibilityByTrackId.get(track.id)?.verdict === 'incompatible'
                         ? 'bg-red-500/5 hover:bg-red-500/10 dark:bg-red-500/8 dark:hover:bg-red-500/14'
                         : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
                   }`}
@@ -1271,10 +1272,10 @@
                   <td class="px-2.5 py-0.5 text-xs text-neutral-500 dark:text-neutral-400">
                     <span class="inline-flex items-center gap-1">
                       {track.format}
-                      {#if compat?.verdict === 'incompatible'}
+                      {#if compatibilityByTrackId.get(track.id)?.verdict === 'incompatible'}
                         <span
                           class="inline-flex text-red-600 dark:text-red-400"
-                          title={`Incompatible with ${activePlayerProfile?.name ?? 'player'}: ${compat.summary}`}
+                          title={`Incompatible with ${activePlayerProfile?.name ?? 'player'}: ${compatibilityByTrackId.get(track.id)?.summary ?? ''}`}
                         >
                           <WarningCircle
                             size={14}
@@ -1282,10 +1283,10 @@
                             aria-label={`Incompatible with ${activePlayerProfile?.name ?? 'player'}`}
                           />
                         </span>
-                      {:else if compat?.verdict === 'needs_review'}
+                      {:else if compatibilityByTrackId.get(track.id)?.verdict === 'needs_review'}
                         <span
                           class="inline-flex text-amber-600 dark:text-amber-400"
-                          title={`Needs review on ${activePlayerProfile?.name ?? 'player'}: ${compat.summary}`}
+                          title={`Needs review on ${activePlayerProfile?.name ?? 'player'}: ${compatibilityByTrackId.get(track.id)?.summary ?? ''}`}
                         >
                           <Warning
                             size={13}
@@ -1366,8 +1367,8 @@
                       </span>
                     {/if}
                   </td>
-                  <td class="px-2.5 py-0.5 text-xs font-medium {res.tone}">
-                    {res.text}
+                  <td class="px-2.5 py-0.5 text-xs font-medium {resolutionLabel(track).tone}">
+                    {resolutionLabel(track).text}
                   </td>
                   <td class="px-2.5 py-0.5 text-xs" onclick={(e) => e.stopPropagation()}>
                     {#if track.availability.status === 'available'}
@@ -1467,17 +1468,14 @@
   />
 {/if}
 
-{#if metadataTrackId !== null}
-  {@const metaTrack = snapshot.tracks.find((t) => t.id === metadataTrackId)}
-  {#if metaTrack}
-    <MetadataWorkbenchModal
-      track={metaTrack}
-      {isBusy}
-      {onSuggestMetadata}
-      {onSaveMetadata}
-      {onAddSourceLink}
-      {onRemoveSourceLink}
-      onClose={() => (metadataTrackId = null)}
-    />
-  {/if}
+{#if metaTrack}
+  <MetadataWorkbenchModal
+    track={metaTrack}
+    {isBusy}
+    {onSuggestMetadata}
+    {onSaveMetadata}
+    {onAddSourceLink}
+    {onRemoveSourceLink}
+    onClose={() => (metadataTrackId = null)}
+  />
 {/if}
