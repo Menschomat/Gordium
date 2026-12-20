@@ -3,6 +3,7 @@
   import {
     applyResolution,
     assignTrackGenre,
+    cancelExport,
     createGenre,
     deferTrack,
     deleteGenre,
@@ -14,6 +15,7 @@
     moveGenre,
     pickFolderDialog,
     previewDeleteGenre,
+    previewExport,
     previewMergeGenre,
     previewRemoveRoot,
     previewResolution,
@@ -21,11 +23,15 @@
     renameGenre,
     rescanLibrary,
     retryTrackAvailability,
+    runExport,
     seedExampleGenres,
     setPinnedGenres,
     trashTrack,
     undoLastAction,
     updateRule,
+    type ExportJobReport,
+    type ExportJobRequest,
+    type ExportPreview,
     type ImpactPreview,
     type ResolutionRequest,
     type RuleKind,
@@ -39,6 +45,7 @@
   import LibraryView from '$lib/features/library/components/LibraryView.svelte';
   import GenreManagerView from '$lib/features/genres/components/GenreManagerView.svelte';
   import SwipeView from '$lib/features/swipe/components/SwipeView.svelte';
+  import ExportView from '$lib/features/export/components/ExportView.svelte';
 
   let snapshot = $state<WorkspaceSnapshot>(emptySnapshot());
   let activeTab = $state<AppTab>('library');
@@ -278,6 +285,18 @@
     }
   }
 
+  function handlePreviewExport(request: ExportJobRequest): Promise<ExportPreview | null> {
+    return runAction(() => previewExport(request));
+  }
+
+  function handleRunExport(request: ExportJobRequest): Promise<ExportJobReport | null> {
+    return runAction(() => runExport(request));
+  }
+
+  async function handleCancelExport() {
+    await runAction(() => cancelExport());
+  }
+
   function handleInspectGenre(genreId: string) {
     libraryGenreId = genreId;
     activeTab = 'library';
@@ -385,6 +404,19 @@
             </span>
           {/if}
         </button>
+
+        <button
+          type="button"
+          onclick={() => (activeTab = 'export')}
+          aria-current={activeTab === 'export' ? 'page' : undefined}
+          class={`rounded-lg px-3 py-1.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none ${
+            activeTab === 'export'
+              ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950'
+              : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100'
+          }`}
+        >
+          Export
+        </button>
       </nav>
     </div>
 
@@ -465,7 +497,7 @@
         onInspectGenreInLibrary={handleInspectGenre}
         onGoToSwipe={() => handleGoToSwipe('fresh')}
       />
-    {:else}
+    {:else if activeTab === 'swipe'}
       <SwipeView
         {snapshot}
         mode={swipeMode}
@@ -479,6 +511,15 @@
         onCreateGenre={handleCreateGenre}
         onRetryTrack={handleRetryTrack}
         onReturnToLibrary={() => (activeTab = 'library')}
+      />
+    {:else}
+      <ExportView
+        {snapshot}
+        {isBusy}
+        onPickDestination={() => runAction(() => pickFolderDialog())}
+        onPreviewExport={handlePreviewExport}
+        onRunExport={handleRunExport}
+        onCancelExport={handleCancelExport}
       />
     {/if}
   </main>

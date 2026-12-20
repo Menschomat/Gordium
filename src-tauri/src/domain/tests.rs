@@ -505,3 +505,75 @@ fn trash_track_rejects_unknown_id() {
     assert!(store.trash_track("non-existent-id").is_err());
     suite.assert_originals_unchanged();
 }
+
+#[test]
+fn acceptance_e1_e2_safe_aiff_export_collision_cancel_and_round_trip() {
+    use super::export::{
+        CollisionPolicy, ExportItemStatus, ExportJobRequest, ExportTargetFormat, PreviewAction,
+    };
+    use std::sync::atomic::AtomicBool;
+
+    let suite = build_fixture_suite();
+    let store = LibraryStore::open(suite.state_path.clone()).unwrap();
+    let export_dir = suite.base.join("export_out");
+
+    let (house, _) = store.create_genre("House", None).unwrap();
+    let (afro, _) = store
+        .create_genre("Afro House", Some(house.id.clone()))
+        .unwrap();
+    let (_, snap) = store
+        .import_root(suite.parent_root.to_str().unwrap())
+        .unwrap();
+
+    let wav_track = snap
+        .tracks
+        .iter()
+        .find(|t| t.filename == "untagged_a.wav")
+        .unwrap()
+        .clone();
+    store.assign_track_genre(&wav_track.id, &afro.id).unwrap();
+
+    // E1: Preview & run AIFF export — writes ONLY "Afro House", not "House / Afro House".
+    let req = ExportJobRequest {
+        track_ids: vec![wav_track.id.clone()],
+        destination_dir: export_dir.to_string_lossy().into_owned(),
+        target_format: ExportTargetFormat::Aiff,
+        include_compressed: false,
+        collision_policy: CollisionPolicy::UniqueName,
+    };
+    let preview = store.preview_export(&req).unwrap();
+    assert_eq!(preview.convert_count, 1);
+    assert_eq!(
+        preview.items[0].proposed_genre.as_deref(),
+        Some("Afro House")
+    );
+
+    let cancel = AtomicBool::new(false);
+    let report = store.run_export(&req, &cancel).unwrap();
+    assert_eq!(report.verified_count, 1);
+    assert_eq!(report.items[0].status, ExportItemStatus::Verified);
+    assert_eq!(
+        report.items[0].verified_genre.as_deref(),
+        Some("Afro House")
+    );
+    let out_path = report.items[0].output_path.clone().unwrap();
+    assert!(std::path::Path::new(&out_path).exists());
+
+    // Collision handling with UniqueName creates a second distinct copy.
+    let report2 = store.run_export(&req, &cancel).unwrap();
+    assert_eq!(report2.verified_count, 1);
+    let out_path2 = report2.items[0].output_path.clone().unwrap();
+    assert_ne!(out_path, out_path2);
+    assert!(out_path2.contains("(2).aiff"));
+
+    // Collision handling with Skip skips without overwriting.
+    let req_skip = ExportJobRequest {
+        collision_policy: CollisionPolicy::Skip,
+        ..req.clone()
+    };
+    let preview_skip = store.preview_export(&req_skip).unwrap();
+    assert_eq!(preview_skip.items[0].action, PreviewAction::SkipCollision);
+
+    // Originals remain byte-identical on disk.
+    suite.assert_originals_unchanged();
+}

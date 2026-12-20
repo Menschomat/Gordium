@@ -1,6 +1,6 @@
 import type { GenreView, ResolvedTrackView, WorkspaceSnapshot } from '../api/workspace';
 
-export type AppTab = 'library' | 'genres' | 'swipe';
+export type AppTab = 'library' | 'genres' | 'swipe' | 'export';
 export type SwipeMode = 'fresh' | 'later';
 
 export function emptySnapshot(): WorkspaceSnapshot {

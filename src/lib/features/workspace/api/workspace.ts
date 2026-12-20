@@ -316,3 +316,95 @@ export function setPinnedGenres(genreIds: string[]): Promise<WorkspaceSnapshot> 
 export function getTrackWaveform(trackId: string, buckets = 120): Promise<WaveformData> {
   return invoke<WaveformData>('get_track_waveform', { trackId, buckets });
 }
+
+export type ExportTargetFormat = 'aiff';
+export type CollisionPolicy = 'skip' | 'unique_name';
+
+export interface ExportJobRequest {
+  trackIds: string[];
+  destinationDir: string;
+  targetFormat: ExportTargetFormat;
+  includeCompressed: boolean;
+  collisionPolicy: CollisionPolicy;
+}
+
+export type ExportPreviewAction =
+  | 'convert'
+  | 'skip_compressed'
+  | 'skip_unavailable'
+  | 'skip_already_exported'
+  | 'skip_collision'
+  | 'error_source_target';
+
+export interface ExportPreviewItem {
+  trackId: string;
+  sourceFilename: string;
+  sourceFormat: string;
+  targetFormat: string;
+  outputPath: string | null;
+  proposedGenre: string | null;
+  action: ExportPreviewAction;
+  estimatedBytes: number;
+  warnings: string[];
+}
+
+export interface ExportPreview {
+  destinationDir: string;
+  targetFormat: ExportTargetFormat;
+  convertCount: number;
+  skipCompressedCount: number;
+  skipUnavailableCount: number;
+  skipAlreadyExportedCount: number;
+  skipCollisionCount: number;
+  errorCount: number;
+  estimatedTotalBytes: number;
+  lossyWarningCount: number;
+  items: ExportPreviewItem[];
+}
+
+export type ExportItemStatus = 'verified' | 'needs_review' | 'failed' | 'canceled' | 'skipped';
+
+export interface ExportItemResult {
+  trackId: string;
+  sourceFilename: string;
+  outputPath: string | null;
+  status: ExportItemStatus;
+  writtenGenre: string | null;
+  verifiedGenre: string | null;
+  sourceDurationSecs: number | null;
+  outputDurationSecs: number | null;
+  sampleRate: number | null;
+  channels: number | null;
+  message: string;
+  warnings: string[];
+}
+
+export interface ExportJobReport {
+  destinationDir: string;
+  verifiedCount: number;
+  needsReviewCount: number;
+  failedCount: number;
+  canceledCount: number;
+  skippedCount: number;
+  wasCanceled: boolean;
+  items: ExportItemResult[];
+}
+
+export function previewExport(request: ExportJobRequest): Promise<ExportPreview> {
+  return invoke<ExportPreview>('preview_export', { request });
+}
+
+export function runExport(request: ExportJobRequest): Promise<ExportJobReport> {
+  return invoke<ExportJobReport>('run_export', { request });
+}
+
+export function cancelExport(): Promise<void> {
+  return invoke<void>('cancel_export');
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}

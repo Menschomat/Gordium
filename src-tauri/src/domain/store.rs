@@ -1586,6 +1586,81 @@ impl LibraryStore {
         Ok((display_name, Self::build_snapshot(&inner)))
     }
 
+    pub fn preview_export(
+        &self,
+        request: &super::export::ExportJobRequest,
+    ) -> Result<super::export::ExportPreview, String> {
+        let inner = self.lock()?;
+        let roots: Vec<(String, String)> = inner
+            .state
+            .roots
+            .iter()
+            .map(|r| (r.id.clone(), r.path.clone()))
+            .collect();
+        let exported: HashSet<String> = inner.state.exported_paths.iter().cloned().collect();
+        super::export::build_export_preview(
+            request,
+            &inner.state.tracks,
+            &inner.state.genres,
+            &inner.state.rules,
+            &roots,
+            &exported,
+        )
+    }
+
+    pub fn run_export(
+        &self,
+        request: &super::export::ExportJobRequest,
+        cancel_flag: &std::sync::atomic::AtomicBool,
+    ) -> Result<super::export::ExportJobReport, String> {
+        let (tracks, genres, rules, roots, exported) = {
+            let inner = self.lock()?;
+            let roots: Vec<(String, String)> = inner
+                .state
+                .roots
+                .iter()
+                .map(|r| (r.id.clone(), r.path.clone()))
+                .collect();
+            let exported: HashSet<String> = inner.state.exported_paths.iter().cloned().collect();
+            (
+                inner.state.tracks.clone(),
+                inner.state.genres.clone(),
+                inner.state.rules.clone(),
+                roots,
+                exported,
+            )
+        };
+
+        let (report, new_records) = super::export::execute_export_job(
+            request,
+            &tracks,
+            &genres,
+            &rules,
+            &roots,
+            &exported,
+            cancel_flag,
+        )?;
+
+        if !new_records.is_empty() {
+            let mut inner = self.lock()?;
+            let before = inner.state.clone();
+            for rec in new_records {
+                if !inner.state.exported_paths.contains(&rec.output_path) {
+                    inner.state.exported_paths.push(rec.output_path.clone());
+                }
+                inner.state.export_records.push(rec);
+            }
+            Self::commit(&mut inner, None, Vec::new(), before)?;
+        }
+
+        Ok(report)
+    }
+
+    pub fn get_export_history(&self) -> Result<Vec<super::export::ExportRecord>, String> {
+        let inner = self.lock()?;
+        Ok(inner.state.export_records.clone())
+    }
+
     pub fn set_pinned_genres(&self, genre_ids: Vec<String>) -> Result<WorkspaceSnapshot, String> {
         let mut inner = self.lock()?;
         let valid_ids: HashSet<&str> = inner.state.genres.iter().map(|g| g.id.as_str()).collect();

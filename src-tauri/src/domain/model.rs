@@ -77,6 +77,10 @@ pub struct LibraryState {
     pub genres: Vec<GenreNode>,
     pub rules: Vec<GenreRule>,
     pub pinned_genre_ids: Vec<String>,
+    #[serde(default)]
+    pub exported_paths: Vec<String>,
+    #[serde(default)]
+    pub export_records: Vec<super::export::ExportRecord>,
 }
 
 impl Default for LibraryState {
@@ -88,6 +92,8 @@ impl Default for LibraryState {
             genres: Vec::new(),
             rules: Vec::new(),
             pinned_genre_ids: Vec::new(),
+            exported_paths: Vec::new(),
+            export_records: Vec::new(),
         }
     }
 }
