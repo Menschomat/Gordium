@@ -48,6 +48,14 @@ function makeLibrarySnapshot(): WorkspaceSnapshot {
         artist: 'DJ A',
         durationSecs: 180,
         format: 'AIFF',
+        detectedContainer: 'AIFF',
+        extensionMismatch: false,
+        codec: 'PCM',
+        sampleRateHz: 44100,
+        bitDepth: 16,
+        bitrateKbps: 1411,
+        bitrateKind: 'pcm_calculated',
+        channels: 2,
         artworkDataUrl: null,
         originalGenres: ['House'],
         previousOriginalGenres: null,
@@ -61,14 +69,22 @@ function makeLibrarySnapshot(): WorkspaceSnapshot {
       },
       {
         id: 't-afro',
-        canonicalPath: '/music/afro.mp3',
+        canonicalPath: '/music/crate/afro.mp3',
         rootId: 'r-1',
         filename: 'afro.mp3',
-        folderPath: '/music',
+        folderPath: '/music/crate',
         title: 'Drum Call',
         artist: 'DJ B',
         durationSecs: 200,
         format: 'MP3',
+        detectedContainer: 'MP3',
+        extensionMismatch: false,
+        codec: 'MP3',
+        sampleRateHz: 44100,
+        bitDepth: null,
+        bitrateKbps: 320,
+        bitrateKind: 'average',
+        channels: 2,
         artworkDataUrl: null,
         originalGenres: ['Afro House'],
         previousOriginalGenres: null,
@@ -187,7 +203,7 @@ describe('LibraryView', () => {
     expect(onSelectRoot).toHaveBeenCalledWith('');
   });
 
-  it('displays locked WAV non-standard tags read-only and converts via modal', async () => {
+  it('displays locked WAV non-standard tags read-only, Inspector caution, and converts via modal', async () => {
     const user = userEvent.setup();
     const base = makeLibrarySnapshot();
     const snapshot: WorkspaceSnapshot = {
@@ -204,6 +220,14 @@ describe('LibraryView', () => {
           artist: 'Old Rig',
           durationSecs: 150,
           format: 'WAV',
+          detectedContainer: 'WAV',
+          extensionMismatch: false,
+          codec: 'PCM',
+          sampleRateHz: 44100,
+          bitDepth: null,
+          bitrateKbps: null,
+          bitrateKind: null,
+          channels: 2,
           artworkDataUrl: null,
           originalGenres: ['Deep House'],
           previousOriginalGenres: null,
@@ -298,9 +322,16 @@ describe('LibraryView', () => {
       onCancelConvert: vi.fn().mockResolvedValue(undefined),
     });
 
-    expect(screen.getByText('non-standard')).toBeInTheDocument();
-    expect(screen.getByText('Locked — convert to AIFF')).toBeInTheDocument();
+    // Click the WAV row to open its details in the right Inspector
+    await user.click(screen.getByText('Legacy Track'));
+    expect(screen.getByText('Metadata caution (WAV)')).toBeInTheDocument();
+    expect(screen.getAllByText('Unknown').length).toBeGreaterThan(0);
 
+    // Multi-select checkbox surfaces contextual batch button
+    await user.click(screen.getByLabelText('Select Legacy Track'));
+    expect(screen.getByRole('button', { name: 'Convert 1 selected' })).toBeInTheDocument();
+
+    // Open Convert modal via row Convert button
     await user.click(screen.getByRole('button', { name: 'Convert' }));
     expect(onPreviewConvert).toHaveBeenCalledWith(['t-wav'], 'aiff');
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
@@ -309,5 +340,40 @@ describe('LibraryView', () => {
     await user.click(screen.getByRole('button', { name: 'Convert 1 file' }));
     expect(onRunConvert).toHaveBeenCalledWith(['t-wav'], 'aiff');
     expect(await screen.findByText('Conversion complete')).toBeInTheDocument();
+  });
+
+  it('toggles configurable columns and filters by nested subfolder', async () => {
+    const user = userEvent.setup();
+    render(LibraryView, {
+      snapshot: makeLibrarySnapshot(),
+      selectedRootId: '',
+      selectedGenreId: '',
+      directOnly: false,
+      searchQuery: '',
+      isBusy: false,
+      onSelectRoot: vi.fn(),
+      onSelectGenre: vi.fn(),
+      onToggleDirectOnly: vi.fn(),
+      onSearchChange: vi.fn(),
+      onImportDialog: vi.fn(),
+      onImportPath: vi.fn(),
+      onRescan: vi.fn(),
+      onPreviewRemoveRoot: vi.fn().mockResolvedValue(null),
+      onRemoveRoot: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn(),
+      onGoToSwipe: vi.fn(),
+      onGoToReview: vi.fn(),
+      ...defaultConvertProps(),
+    });
+
+    // Enable Codec column via Columns popover
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    await user.click(screen.getByLabelText('Codec'));
+    expect(screen.getByRole('button', { name: /^Codec/ })).toBeInTheDocument();
+
+    // Filter to nested subfolder "crate"
+    await user.click(screen.getByRole('button', { name: /crate/i }));
+    expect(screen.getByText('Drum Call')).toBeInTheDocument();
+    expect(screen.queryByText('Deep Cut')).not.toBeInTheDocument();
   });
 });

@@ -1,4 +1,5 @@
 use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -122,11 +123,81 @@ pub struct ProbedTrackInfo {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub duration_secs: Option<f64>,
+    pub detected_container: Option<String>,
+    pub extension_mismatch: bool,
+    pub codec: Option<String>,
+    pub sample_rate_hz: Option<u32>,
+    pub bit_depth: Option<u16>,
+    pub bitrate_kbps: Option<u32>,
+    pub bitrate_kind: Option<String>,
+    pub channels: Option<u16>,
     pub original_genres: Vec<String>,
     pub artwork_data_url: Option<String>,
     pub availability: TrackAvailability,
     pub file_size: u64,
     pub modified_ms: Option<u64>,
+}
+
+/// Sniffs file magic bytes independently of extension to detect container mismatches
+/// (for example an MP3 renamed to `.wav`).
+fn detect_container_from_magic(path: &Path) -> Option<String> {
+    let mut file = File::open(path).ok()?;
+    let mut buf = [0u8; 16];
+    let n = file.read(&mut buf).ok()?;
+    if n >= 12 && &buf[0..4] == b"RIFF" && &buf[8..12] == b"WAVE" {
+        return Some("WAV".to_owned());
+    }
+    if n >= 12 && &buf[0..4] == b"FORM" && (&buf[8..12] == b"AIFF" || &buf[8..12] == b"AIFC") {
+        return Some("AIFF".to_owned());
+    }
+    if n >= 4 && &buf[0..4] == b"fLaC" {
+        return Some("FLAC".to_owned());
+    }
+    if n >= 3 && &buf[0..3] == b"ID3" {
+        return Some("MP3".to_owned());
+    }
+    if n >= 2 && buf[0] == 0xFF && (buf[1] & 0xE0) == 0xE0 {
+        let layer = (buf[1] >> 1) & 0x03;
+        if layer == 0 {
+            return Some("AAC".to_owned());
+        }
+        return Some("MP3".to_owned());
+    }
+    if n >= 8 && &buf[4..8] == b"ftyp" {
+        return Some("M4A".to_owned());
+    }
+    None
+}
+
+fn codec_display_name(codec: symphonia::core::codecs::CodecType) -> Option<String> {
+    use symphonia::core::codecs::*;
+    match codec {
+        CODEC_TYPE_PCM_S16LE | CODEC_TYPE_PCM_S16BE | CODEC_TYPE_PCM_S24LE
+        | CODEC_TYPE_PCM_S24BE | CODEC_TYPE_PCM_S32LE | CODEC_TYPE_PCM_S32BE
+        | CODEC_TYPE_PCM_F32LE | CODEC_TYPE_PCM_F32BE | CODEC_TYPE_PCM_F64LE
+        | CODEC_TYPE_PCM_F64BE | CODEC_TYPE_PCM_U8 | CODEC_TYPE_PCM_ALAW | CODEC_TYPE_PCM_MULAW => {
+            Some("PCM".to_owned())
+        }
+        CODEC_TYPE_MP3 => Some("MP3".to_owned()),
+        CODEC_TYPE_AAC => Some("AAC".to_owned()),
+        CODEC_TYPE_ALAC => Some("ALAC".to_owned()),
+        CODEC_TYPE_FLAC => Some("FLAC".to_owned()),
+        CODEC_TYPE_NULL => None,
+        _ => None,
+    }
+}
+
+fn is_pcm_codec(codec: symphonia::core::codecs::CodecType) -> bool {
+    codec_display_name(codec).as_deref() == Some("PCM")
+}
+
+struct ProbedStreamFacts {
+    duration_secs: Option<f64>,
+    codec: Option<String>,
+    sample_rate_hz: Option<u32>,
+    bit_depth: Option<u16>,
+    channels: Option<u16>,
+    is_pcm: bool,
 }
 
 fn non_empty_trimmed(val: Option<String>) -> Option<String> {
@@ -173,8 +244,8 @@ fn extract_artwork_data_url(tagged: &lofty::file::TaggedFile) -> Option<String> 
     Some(format!("data:{mime};base64,{encoded}"))
 }
 
-/// Probes whether Symphonia can open and decode at least one packet or verify the header.
-pub fn probe_decodable_duration(path: &Path) -> Result<Option<f64>, String> {
+/// Probes whether Symphonia can open and decode at least one packet and extracts stream facts.
+fn probe_stream_facts(path: &Path) -> Result<ProbedStreamFacts, String> {
     let file = File::open(path).map_err(|e| format!("Unable to open file: {e}"))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -199,8 +270,23 @@ pub fn probe_decodable_duration(path: &Path) -> Result<Option<f64>, String> {
         .ok_or_else(|| "No decodable audio track found".to_owned())?;
 
     let track_id = track.id;
+    let codec_type = track.codec_params.codec;
+    let sample_rate_hz = track.codec_params.sample_rate.filter(|&sr| sr > 0);
+    let bit_depth = track
+        .codec_params
+        .bits_per_sample
+        .filter(|&bd| bd > 0)
+        .map(|bd| bd as u16);
+    let channels = track
+        .codec_params
+        .channels
+        .map(|c| c.count() as u16)
+        .filter(|&ch| ch > 0);
+    let codec = codec_display_name(codec_type);
+    let is_pcm = is_pcm_codec(codec_type);
+
     let duration_secs = match (track.codec_params.n_frames, track.codec_params.time_base) {
-        (Some(n_frames), Some(tb)) => {
+        (Some(n_frames), Some(tb)) if n_frames > 0 => {
             let t = tb.calc_time(n_frames);
             Some(t.seconds as f64 + t.frac)
         }
@@ -237,7 +323,14 @@ pub fn probe_decodable_duration(path: &Path) -> Result<Option<f64>, String> {
         }
     }
 
-    Ok(duration_secs)
+    Ok(ProbedStreamFacts {
+        duration_secs,
+        codec,
+        sample_rate_hz,
+        bit_depth,
+        channels,
+        is_pcm,
+    })
 }
 
 pub fn read_track_metadata(path: &Path) -> ProbedTrackInfo {
@@ -248,11 +341,21 @@ pub fn read_track_metadata(path: &Path) -> ProbedTrackInfo {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as u64);
 
+    let ext_format = format_label_for_path(path);
+    let detected_container = detect_container_from_magic(path);
+    let extension_mismatch = detected_container.as_deref().is_some_and(|detected| {
+        detected != ext_format && !(ext_format == "AIF" && detected == "AIFF")
+    });
+
     let mut title = None;
     let mut artist = None;
     let mut duration_secs = None;
     let mut original_genres = Vec::new();
     let mut artwork_data_url = None;
+    let mut tag_sample_rate_hz = None;
+    let mut tag_bit_depth = None;
+    let mut tag_bitrate_kbps = None;
+    let mut tag_channels = None;
 
     if let Ok(probe) = Probe::open(path) {
         let parse_opts = ParseOptions::new().read_properties(true).read_tags(true);
@@ -263,27 +366,85 @@ pub fn read_track_metadata(path: &Path) -> ProbedTrackInfo {
             }
             original_genres = collect_embedded_genres(&tagged);
             artwork_data_url = extract_artwork_data_url(&tagged);
-            let dur = tagged.properties().duration();
+            let props = tagged.properties();
+            let dur = props.duration();
             if !dur.is_zero() {
                 duration_secs = Some(dur.as_secs_f64());
             }
+            tag_sample_rate_hz = props.sample_rate().filter(|&sr| sr > 0);
+            tag_bit_depth = props.bit_depth().filter(|&bd| bd > 0).map(|bd| bd as u16);
+            tag_bitrate_kbps = props.audio_bitrate().filter(|&br| br > 0);
+            tag_channels = props.channels().filter(|&ch| ch > 0).map(|ch| ch as u16);
         }
     }
 
-    let availability = match probe_decodable_duration(path) {
-        Ok(probed_dur) => {
+    let mut codec = None;
+    let mut sample_rate_hz = tag_sample_rate_hz;
+    let mut bit_depth = tag_bit_depth;
+    let mut channels = tag_channels;
+    let mut is_pcm = false;
+
+    let availability = match probe_stream_facts(path) {
+        Ok(facts) => {
             if duration_secs.is_none() {
-                duration_secs = probed_dur;
+                duration_secs = facts.duration_secs;
             }
+            codec = facts.codec;
+            if sample_rate_hz.is_none() {
+                sample_rate_hz = facts.sample_rate_hz;
+            }
+            if bit_depth.is_none() {
+                bit_depth = facts.bit_depth;
+            }
+            if channels.is_none() {
+                channels = facts.channels;
+            }
+            is_pcm = facts.is_pcm;
             TrackAvailability::Available
         }
         Err(reason) => TrackAvailability::Unreadable { reason },
+    };
+
+    // Distinguish calculated PCM bitrate from container-reported average bitrate.
+    // Unknown values remain None (never 0).
+    let (bitrate_kbps, bitrate_kind) = if is_pcm {
+        match (sample_rate_hz, bit_depth, channels) {
+            (Some(sr), Some(bd), Some(ch)) => {
+                let kbps = ((sr as u64) * (bd as u64) * (ch as u64) / 1000) as u32;
+                (
+                    Some(kbps).filter(|&v| v > 0),
+                    Some("pcm_calculated".to_owned()),
+                )
+            }
+            _ => (
+                tag_bitrate_kbps,
+                tag_bitrate_kbps.map(|_| "average".to_owned()),
+            ),
+        }
+    } else if let Some(br) = tag_bitrate_kbps {
+        (Some(br), Some("average".to_owned()))
+    } else if let Some(dur) = duration_secs
+        && dur > 0.1
+        && file_size > 0
+    {
+        let est = (((file_size as f64) * 8.0) / dur / 1000.0).round() as u32;
+        (Some(est).filter(|&v| v > 0), Some("average".to_owned()))
+    } else {
+        (None, None)
     };
 
     ProbedTrackInfo {
         title,
         artist,
         duration_secs,
+        detected_container,
+        extension_mismatch,
+        codec,
+        sample_rate_hz,
+        bit_depth,
+        bitrate_kbps,
+        bitrate_kind,
+        channels,
         original_genres,
         artwork_data_url,
         availability,

@@ -599,3 +599,77 @@ fn acceptance_wav_locking_and_in_place_aiff_conversion() {
         EffectiveResolution::Matched { .. }
     ));
 }
+
+#[test]
+fn acceptance_l1_l2_stream_facts_extension_mismatch_and_reconnect() {
+    let suite = build_fixture_suite();
+    // Create a mislabeled file: WAV container with an .aiff extension.
+    let mislabeled = suite.parent_root.join("disguised.aiff");
+    write_wav(&mislabeled, 1.0, 440.0, 44_100);
+
+    let store = LibraryStore::open(suite.state_path.clone()).unwrap();
+    let (house, _) = store.create_genre("House", None).unwrap();
+    let (_, snap) = store
+        .import_root(suite.parent_root.to_str().unwrap())
+        .unwrap();
+
+    // L2: Valid AIFF reports PCM codec, sample rate, bit depth, channels, and calculated PCM bitrate.
+    let valid = snap
+        .tracks
+        .iter()
+        .find(|t| t.filename == "afro_1.aiff")
+        .unwrap()
+        .clone();
+    assert_eq!(valid.detected_container.as_deref(), Some("AIFF"));
+    assert!(!valid.extension_mismatch);
+    assert_eq!(valid.codec.as_deref(), Some("PCM"));
+    assert_eq!(valid.sample_rate_hz, Some(22_050));
+    assert_eq!(valid.bit_depth, Some(16));
+    assert_eq!(valid.bitrate_kind.as_deref(), Some("pcm_calculated"));
+    assert!(valid.bitrate_kbps.is_some_and(|br| br > 0));
+
+    // L2: Mislabeled file exposes container vs extension mismatch.
+    let disguised = snap
+        .tracks
+        .iter()
+        .find(|t| t.filename == "disguised.aiff")
+        .unwrap();
+    assert_eq!(disguised.format, "AIFF");
+    assert_eq!(disguised.detected_container.as_deref(), Some("WAV"));
+    assert!(disguised.extension_mismatch);
+
+    // L2: Broken file leaves unknown stream properties as None (never 0).
+    let broken = snap
+        .tracks
+        .iter()
+        .find(|t| t.filename == "broken.aiff")
+        .unwrap();
+    assert_eq!(broken.codec, None);
+    assert_eq!(broken.bitrate_kbps, None);
+    assert_eq!(broken.sample_rate_hz, None);
+
+    // L1: Assign genre, disconnect (move file away), rescan -> Offline preserving decision,
+    // reconnect (move back), retry -> Available with decision intact.
+    store.assign_track_genre(&valid.id, &house.id).unwrap();
+    let orig_path = suite.parent_root.join("afro_1.aiff");
+    let parked_path = suite.base.join("afro_1_parked.aiff");
+    fs::rename(&orig_path, &parked_path).unwrap();
+
+    let (rescan_off, snap_off) = store.rescan_all().unwrap();
+    assert_eq!(rescan_off.marked_offline, 1);
+    let offline_track = snap_off.tracks.iter().find(|t| t.id == valid.id).unwrap();
+    assert_eq!(offline_track.availability, TrackAvailability::Offline);
+    assert_eq!(
+        offline_track.approved_genre_id.as_deref(),
+        Some(house.id.as_str())
+    );
+
+    fs::rename(&parked_path, &orig_path).unwrap();
+    let snap_back = store.retry_track_availability(&valid.id).unwrap();
+    let back_track = snap_back.tracks.iter().find(|t| t.id == valid.id).unwrap();
+    assert_eq!(back_track.availability, TrackAvailability::Available);
+    assert_eq!(
+        back_track.approved_genre_id.as_deref(),
+        Some(house.id.as_str())
+    );
+}

@@ -31,6 +31,22 @@ pub struct TrackRecord {
     pub artist: Option<String>,
     pub duration_secs: Option<f64>,
     pub format: String,
+    #[serde(default)]
+    pub detected_container: Option<String>,
+    #[serde(default)]
+    pub extension_mismatch: bool,
+    #[serde(default)]
+    pub codec: Option<String>,
+    #[serde(default)]
+    pub sample_rate_hz: Option<u32>,
+    #[serde(default)]
+    pub bit_depth: Option<u16>,
+    #[serde(default)]
+    pub bitrate_kbps: Option<u32>,
+    #[serde(default)]
+    pub bitrate_kind: Option<String>,
+    #[serde(default)]
+    pub channels: Option<u16>,
     pub artwork_data_url: Option<String>,
     pub original_genres: Vec<String>,
     pub previous_original_genres: Option<Vec<String>>,
@@ -156,6 +172,14 @@ pub struct ResolvedTrackView {
     pub artist: Option<String>,
     pub duration_secs: Option<f64>,
     pub format: String,
+    pub detected_container: Option<String>,
+    pub extension_mismatch: bool,
+    pub codec: Option<String>,
+    pub sample_rate_hz: Option<u32>,
+    pub bit_depth: Option<u16>,
+    pub bitrate_kbps: Option<u32>,
+    pub bitrate_kind: Option<String>,
+    pub channels: Option<u16>,
     pub artwork_data_url: Option<String>,
     pub original_genres: Vec<String>,
     pub previous_original_genres: Option<Vec<String>>,

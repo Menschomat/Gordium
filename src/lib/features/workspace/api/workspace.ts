@@ -44,6 +44,14 @@ export interface ResolvedTrackView {
   artist: string | null;
   durationSecs: number | null;
   format: string;
+  detectedContainer: string | null;
+  extensionMismatch: boolean;
+  codec: string | null;
+  sampleRateHz: number | null;
+  bitDepth: number | null;
+  bitrateKbps: number | null;
+  bitrateKind: string | null;
+  channels: number | null;
   artworkDataUrl: string | null;
   originalGenres: string[];
   previousOriginalGenres: string[] | null;
@@ -401,4 +409,31 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function formatSampleRate(hz: number | null | undefined): string {
+  if (hz === null || hz === undefined || !Number.isFinite(hz) || hz <= 0) return 'Unknown';
+  const khz = hz / 1000;
+  return `${Number.isInteger(khz) ? khz.toFixed(0) : khz.toFixed(1)} kHz`;
+}
+
+export function formatBitrate(
+  kbps: number | null | undefined,
+  kind: string | null | undefined,
+): string {
+  if (kbps === null || kbps === undefined || !Number.isFinite(kbps) || kbps <= 0) return 'Unknown';
+  const formatted = kbps >= 1000 ? kbps.toLocaleString('en-US') : `${kbps}`;
+  if (kind === 'pcm_calculated') return `${formatted} kbps (PCM)`;
+  if (kind === 'average') return `${formatted} kbps (avg)`;
+  if (kind === 'measured') return `${formatted} kbps (measured)`;
+  return `${formatted} kbps`;
+}
+
+export function formatChannels(channels: number | null | undefined): string {
+  if (channels === null || channels === undefined || !Number.isFinite(channels) || channels <= 0) {
+    return 'Unknown';
+  }
+  if (channels === 1) return 'Mono (1)';
+  if (channels === 2) return 'Stereo (2)';
+  return `${channels} ch`;
 }

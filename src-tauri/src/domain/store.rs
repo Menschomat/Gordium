@@ -312,6 +312,14 @@ impl LibraryStore {
                     track.title = file.info.title;
                     track.artist = file.info.artist;
                     track.duration_secs = file.info.duration_secs;
+                    track.detected_container = file.info.detected_container;
+                    track.extension_mismatch = file.info.extension_mismatch;
+                    track.codec = file.info.codec;
+                    track.sample_rate_hz = file.info.sample_rate_hz;
+                    track.bit_depth = file.info.bit_depth;
+                    track.bitrate_kbps = file.info.bitrate_kbps;
+                    track.bitrate_kind = file.info.bitrate_kind;
+                    track.channels = file.info.channels;
                     track.artwork_data_url = file.info.artwork_data_url;
                     track.availability = file.info.availability;
                     track.file_size = file.info.file_size;
@@ -332,6 +340,14 @@ impl LibraryStore {
                     artist: file.info.artist,
                     duration_secs: file.info.duration_secs,
                     format: file.format,
+                    detected_container: file.info.detected_container,
+                    extension_mismatch: file.info.extension_mismatch,
+                    codec: file.info.codec,
+                    sample_rate_hz: file.info.sample_rate_hz,
+                    bit_depth: file.info.bit_depth,
+                    bitrate_kbps: file.info.bitrate_kbps,
+                    bitrate_kind: file.info.bitrate_kind,
+                    channels: file.info.channels,
                     artwork_data_url: file.info.artwork_data_url,
                     original_genres: file.info.original_genres,
                     previous_original_genres: None,
@@ -575,11 +591,20 @@ impl LibraryStore {
                 if track.availability != info.availability
                     || track.file_size != info.file_size
                     || track.modified_ms != info.modified_ms
+                    || track.codec != info.codec
                     || changed
                 {
                     track.title = info.title;
                     track.artist = info.artist;
                     track.duration_secs = info.duration_secs;
+                    track.detected_container = info.detected_container;
+                    track.extension_mismatch = info.extension_mismatch;
+                    track.codec = info.codec;
+                    track.sample_rate_hz = info.sample_rate_hz;
+                    track.bit_depth = info.bit_depth;
+                    track.bitrate_kbps = info.bitrate_kbps;
+                    track.bitrate_kind = info.bitrate_kind;
+                    track.channels = info.channels;
                     track.artwork_data_url = info.artwork_data_url;
                     track.availability = info.availability;
                     track.file_size = info.file_size;
@@ -609,6 +634,14 @@ impl LibraryStore {
                 artist: info.artist,
                 duration_secs: info.duration_secs,
                 format,
+                detected_container: info.detected_container,
+                extension_mismatch: info.extension_mismatch,
+                codec: info.codec,
+                sample_rate_hz: info.sample_rate_hz,
+                bit_depth: info.bit_depth,
+                bitrate_kbps: info.bitrate_kbps,
+                bitrate_kind: info.bitrate_kind,
+                channels: info.channels,
                 artwork_data_url: info.artwork_data_url,
                 original_genres: info.original_genres,
                 previous_original_genres: None,
@@ -655,6 +688,14 @@ impl LibraryStore {
             track.title = info.title;
             track.artist = info.artist;
             track.duration_secs = info.duration_secs;
+            track.detected_container = info.detected_container;
+            track.extension_mismatch = info.extension_mismatch;
+            track.codec = info.codec;
+            track.sample_rate_hz = info.sample_rate_hz;
+            track.bit_depth = info.bit_depth;
+            track.bitrate_kbps = info.bitrate_kbps;
+            track.bitrate_kind = info.bitrate_kind;
+            track.channels = info.channels;
             track.artwork_data_url = info.artwork_data_url;
             track.availability = info.availability;
             track.file_size = info.file_size;
@@ -1701,6 +1742,14 @@ impl LibraryStore {
                     track.canonical_path = upd.new_canonical_path;
                     track.filename = upd.new_filename;
                     track.format = upd.new_format;
+                    track.detected_container = upd.detected_container;
+                    track.extension_mismatch = upd.extension_mismatch;
+                    track.codec = upd.codec;
+                    track.sample_rate_hz = upd.sample_rate_hz;
+                    track.bit_depth = upd.bit_depth;
+                    track.bitrate_kbps = upd.bitrate_kbps;
+                    track.bitrate_kind = upd.bitrate_kind;
+                    track.channels = upd.channels;
                     track.original_genres = upd.preserved_genres;
                     track.source_tags_changed = false;
                     track.duration_secs = upd.duration_secs;

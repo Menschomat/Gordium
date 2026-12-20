@@ -5,7 +5,7 @@ Gordium is an offline Tauri 2 desktop application for organizing DJ music librar
 ## Data Flow
 
 ```text
-Svelte views (LibraryView / GenreManagerView / SwipeView / WaveformPlayer / ConvertFormatModal)
+Svelte views (LibraryView + TrackInspector / GenreManagerView / SwipeView / WaveformPlayer / ConvertFormatModal)
   -> src/lib/features/workspace/api/workspace.ts (typed invoke & dialog wrappers)
   -> @tauri-apps/api/core invoke(...) & @tauri-apps/plugin-dialog open(...)
   -> src-tauri/src/lib.rs (commands + loopback AudioStreamServer + managed LibraryStore)

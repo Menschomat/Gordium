@@ -1,6 +1,10 @@
 <script lang="ts">
+  import { SvelteSet } from 'svelte/reactivity';
   import {
+    formatBitrate,
+    formatBytes,
     formatDuration,
+    formatSampleRate,
     type ConversionPreview,
     type ConversionReport,
     type ConversionTargetFormat,
@@ -16,6 +20,7 @@
   } from '$lib/features/workspace/state/helpers';
   import ConvertFormatModal from './ConvertFormatModal.svelte';
   import FolderManagerModal from './FolderManagerModal.svelte';
+  import TrackInspector from './TrackInspector.svelte';
 
   interface Props {
     snapshot: WorkspaceSnapshot;
@@ -47,6 +52,20 @@
     onCancelConvert: () => Promise<void>;
   }
 
+  type QuickFilter =
+    'all' | 'missing' | 'review' | 'locked' | 'mismatch' | 'offline' | 'unreadable';
+
+  type SortKey =
+    | 'title'
+    | 'artist'
+    | 'format'
+    | 'codec'
+    | 'sampleRate'
+    | 'bitrate'
+    | 'duration'
+    | 'size'
+    | 'genre';
+
   let {
     snapshot,
     selectedRootId,
@@ -76,6 +95,25 @@
   let showFolderManager = $state(false);
   let convertTrackIds = $state<string[] | null>(null);
 
+  let selectedFolderPath = $state('');
+  let quickFilter = $state<QuickFilter>('all');
+  let activeTrackId = $state<string | null>(null);
+  let showInspector = $state(true);
+  let showSidebar = $state(true);
+  let showColumnMenu = $state(false);
+
+  let sortKey = $state<SortKey>('title');
+  let sortDir = $state<'asc' | 'desc'>('asc');
+
+  const selectedIds = new SvelteSet<string>();
+
+  // Configurable optional columns
+  let colArtist = $state(true);
+  let colCodec = $state(false);
+  let colSampleRate = $state(false);
+  let colBitrate = $state(false);
+  let colSize = $state(false);
+
   const genreById = $derived(new Map<string, GenreView>(snapshot.genres.map((g) => [g.id, g])));
 
   const allowedGenreIds = $derived.by(() => {
@@ -84,30 +122,67 @@
     return collectSubtreeIds(selectedGenreId, snapshot.genres);
   });
 
-  const filteredTracks = $derived.by(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return snapshot.tracks.filter((track) => {
-      if (selectedRootId && track.rootId !== selectedRootId) return false;
-      if (allowedGenreIds) {
-        const gid =
-          track.resolution.kind === 'approved' || track.resolution.kind === 'matched'
-            ? track.resolution.genreId
-            : null;
-        if (!gid || !allowedGenreIds.has(gid)) return false;
+  const mismatchCount = $derived(snapshot.tracks.filter((t) => t.extensionMismatch).length);
+
+  interface FolderTreeRow {
+    path: string;
+    label: string;
+    depth: number;
+    rootId: string;
+    count: number;
+  }
+
+  const folderTreeRows = $derived.by<FolderTreeRow[]>(() => {
+    const rows: FolderTreeRow[] = [];
+    for (const root of snapshot.roots) {
+      const rootTracks = snapshot.tracks.filter((t) => t.rootId === root.id);
+      const rootLabel = root.path.split('/').filter(Boolean).pop() ?? root.path;
+      rows.push({
+        path: root.path,
+        label: rootLabel,
+        depth: 0,
+        rootId: root.id,
+        count: rootTracks.length,
+      });
+
+      const subPaths = new SvelteSet<string>();
+      for (const track of rootTracks) {
+        if (track.folderPath !== root.path && track.folderPath.startsWith(root.path + '/')) {
+          subPaths.add(track.folderPath);
+        }
       }
-      if (!query) return true;
-      const haystack = [
-        track.title ?? '',
-        track.artist ?? '',
-        track.filename,
-        track.folderPath,
-        ...track.originalGenres,
-      ]
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(query);
-    });
+      const sortedSubs = [...subPaths].sort((a, b) => a.localeCompare(b));
+      for (const sub of sortedSubs) {
+        const rel = sub.slice(root.path.length + 1);
+        const parts = rel.split('/').filter(Boolean);
+        const count = rootTracks.filter(
+          (t) => t.folderPath === sub || t.folderPath.startsWith(sub + '/'),
+        ).length;
+        rows.push({
+          path: sub,
+          label: parts[parts.length - 1] ?? rel,
+          depth: Math.min(parts.length, 4),
+          rootId: root.id,
+          count,
+        });
+      }
+    }
+    return rows;
   });
+
+  function toggleSort(key: SortKey) {
+    if (sortKey === key) {
+      sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+    } else {
+      sortKey = key;
+      sortDir = 'asc';
+    }
+  }
+
+  function ariaSort(key: SortKey): 'ascending' | 'descending' | 'none' {
+    if (sortKey !== key) return 'none';
+    return sortDir === 'asc' ? 'ascending' : 'descending';
+  }
 
   function resolutionLabel(track: ResolvedTrackView): { text: string; tone: string } {
     const res = track.resolution;
@@ -150,6 +225,129 @@
     };
   }
 
+  const filteredTracks = $derived.by(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const list = snapshot.tracks.filter((track) => {
+      if (selectedRootId && track.rootId !== selectedRootId) return false;
+      if (
+        selectedFolderPath &&
+        track.folderPath !== selectedFolderPath &&
+        !track.folderPath.startsWith(selectedFolderPath + '/')
+      ) {
+        return false;
+      }
+      if (allowedGenreIds) {
+        const gid =
+          track.resolution.kind === 'approved' || track.resolution.kind === 'matched'
+            ? track.resolution.genreId
+            : null;
+        if (!gid || !allowedGenreIds.has(gid)) return false;
+      }
+      if (quickFilter === 'missing' && track.resolution.kind !== 'missing') return false;
+      if (
+        quickFilter === 'review' &&
+        track.resolution.kind !== 'unrecognized' &&
+        track.resolution.kind !== 'conflict'
+      ) {
+        return false;
+      }
+      if (quickFilter === 'locked' && !track.id3Locked) return false;
+      if (quickFilter === 'mismatch' && !track.extensionMismatch) return false;
+      if (quickFilter === 'offline' && track.availability.status !== 'offline') return false;
+      if (quickFilter === 'unreadable' && track.availability.status !== 'unreadable') return false;
+
+      if (!query) return true;
+      const haystack = [
+        track.title ?? '',
+        track.artist ?? '',
+        track.filename,
+        track.folderPath,
+        track.format,
+        track.codec ?? '',
+        ...track.originalGenres,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(query);
+    });
+
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      switch (sortKey) {
+        case 'artist':
+          return (a.artist ?? '').localeCompare(b.artist ?? '') * dir;
+        case 'format':
+          return a.format.localeCompare(b.format) * dir;
+        case 'codec':
+          return (a.codec ?? '').localeCompare(b.codec ?? '') * dir;
+        case 'sampleRate':
+          return ((a.sampleRateHz ?? -1) - (b.sampleRateHz ?? -1)) * dir;
+        case 'bitrate':
+          return ((a.bitrateKbps ?? -1) - (b.bitrateKbps ?? -1)) * dir;
+        case 'duration':
+          return ((a.durationSecs ?? -1) - (b.durationSecs ?? -1)) * dir;
+        case 'size':
+          return (a.fileSize - b.fileSize) * dir;
+        case 'genre':
+          return resolutionLabel(a).text.localeCompare(resolutionLabel(b).text) * dir;
+        case 'title':
+        default:
+          return trackDisplayTitle(a).localeCompare(trackDisplayTitle(b)) * dir;
+      }
+    });
+  });
+
+  const activeTrack = $derived(
+    activeTrackId ? (snapshot.tracks.find((t) => t.id === activeTrackId) ?? null) : null,
+  );
+
+  const selectedLockedIds = $derived(
+    snapshot.tracks
+      .filter((t) => selectedIds.has(t.id) && t.id3Locked && t.availability.status === 'available')
+      .map((t) => t.id),
+  );
+
+  const allVisibleSelected = $derived(
+    filteredTracks.length > 0 && filteredTracks.every((t) => selectedIds.has(t.id)),
+  );
+
+  function toggleSelectAll() {
+    if (allVisibleSelected) {
+      for (const t of filteredTracks) {
+        selectedIds.delete(t.id);
+      }
+    } else {
+      for (const t of filteredTracks) {
+        selectedIds.add(t.id);
+      }
+    }
+  }
+
+  function toggleSelectOne(id: string) {
+    if (selectedIds.has(id)) {
+      selectedIds.delete(id);
+    } else {
+      selectedIds.add(id);
+    }
+  }
+
+  function handleTableKeydown(event: KeyboardEvent) {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    if (filteredTracks.length === 0) return;
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return;
+    event.preventDefault();
+    const currentIdx = activeTrackId ? filteredTracks.findIndex((t) => t.id === activeTrackId) : -1;
+    const nextIdx =
+      event.key === 'ArrowDown'
+        ? Math.min(filteredTracks.length - 1, currentIdx + 1)
+        : Math.max(0, currentIdx <= 0 ? 0 : currentIdx - 1);
+    const next = filteredTracks[nextIdx];
+    if (next) {
+      activeTrackId = next.id;
+    }
+  }
+
   function handleManualImport(event: SubmitEvent) {
     event.preventDefault();
     const trimmed = manualPath.trim();
@@ -158,11 +356,31 @@
     manualPath = '';
     showPathInput = false;
   }
+
+  const scopeBreadcrumb = $derived.by(() => {
+    if (selectedFolderPath) {
+      return selectedFolderPath.split('/').filter(Boolean).slice(-2).join(' / ');
+    }
+    if (selectedRootId) {
+      const r = snapshot.roots.find((root) => root.id === selectedRootId);
+      return r ? (r.path.split('/').filter(Boolean).pop() ?? r.path) : 'Folder';
+    }
+    return 'All folders';
+  });
 </script>
 
-<div class="flex h-full flex-col gap-4">
-  <!-- Actionable counts strip -->
+<div class="flex h-full flex-col gap-3">
+  <!-- Top bar: actionable counts + folder/import commands -->
   <div class="flex flex-wrap items-center gap-2">
+    <button
+      type="button"
+      onclick={() => (showSidebar = !showSidebar)}
+      aria-label="Toggle library sidebar"
+      class="hidden rounded-lg border border-neutral-300 px-2 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 lg:inline-flex dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+    >
+      {showSidebar ? 'Hide tree' : 'Show tree'}
+    </button>
+
     <button
       type="button"
       onclick={() => onGoToSwipe('fresh')}
@@ -220,6 +438,16 @@
     {/if}
 
     <div class="ml-auto flex items-center gap-2">
+      {#if selectedLockedIds.length > 0}
+        <button
+          type="button"
+          disabled={isBusy}
+          onclick={() => (convertTrackIds = [...selectedLockedIds])}
+          class="rounded-lg bg-amber-600/15 px-2.5 py-1.5 text-xs font-medium text-amber-800 ring-1 ring-amber-500/40 hover:bg-amber-600/25 dark:text-amber-200"
+        >
+          Convert {selectedLockedIds.length} selected
+        </button>
+      {/if}
       <button
         type="button"
         disabled={isBusy}
@@ -280,62 +508,7 @@
     </form>
   {/if}
 
-  <!-- Filters -->
-  <div class="flex flex-wrap items-center gap-2">
-    <label for="library-search" class="sr-only">Search tracks</label>
-    <input
-      id="library-search"
-      type="search"
-      value={searchQuery}
-      oninput={(e) => onSearchChange(e.currentTarget.value)}
-      placeholder="Search title, artist, filename, or tag…"
-      class="min-w-52 flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:border-neutral-700 dark:bg-neutral-900"
-    />
-
-    <label for="library-root-filter" class="sr-only">Filter by folder</label>
-    <select
-      id="library-root-filter"
-      value={selectedRootId}
-      onchange={(e) => onSelectRoot(e.currentTarget.value)}
-      class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
-    >
-      <option value="">All folders ({snapshot.roots.length})</option>
-      {#each snapshot.roots as root (root.id)}
-        <option value={root.id}>{root.path.split('/').filter(Boolean).pop() ?? root.path}</option>
-      {/each}
-    </select>
-
-    <label for="library-genre-filter" class="sr-only">Filter by genre</label>
-    <select
-      id="library-genre-filter"
-      value={selectedGenreId}
-      onchange={(e) => onSelectGenre(e.currentTarget.value)}
-      class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
-    >
-      <option value="">All genres</option>
-      {#each snapshot.genres as g (g.id)}
-        <option value={g.id}>
-          {g.fullPath} ({directOnly ? g.directCount : g.inclusiveCount})
-        </option>
-      {/each}
-    </select>
-
-    {#if selectedGenreId}
-      <label
-        class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 py-1.5 text-xs text-neutral-700 dark:border-neutral-800 dark:text-neutral-300"
-      >
-        <input
-          type="checkbox"
-          checked={directOnly}
-          onchange={(e) => onToggleDirectOnly(e.currentTarget.checked)}
-          class="accent-amber-600"
-        />
-        Direct only
-      </label>
-    {/if}
-  </div>
-
-  <!-- Track table -->
+  <!-- Main 3-pane explorer -->
   {#if snapshot.tracks.length === 0}
     <div
       class="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-neutral-300 bg-white/60 p-10 text-center dark:border-neutral-800 dark:bg-neutral-900/40"
@@ -357,121 +530,601 @@
       </button>
     </div>
   {:else}
-    <div
-      class="min-h-0 flex-1 overflow-auto rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900"
-    >
-      <table class="w-full border-collapse text-left text-sm">
-        <thead
-          class="sticky top-0 border-b border-neutral-200 bg-neutral-50 text-xs font-medium text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950/90 dark:text-neutral-400"
+    <div class="flex min-h-0 flex-1 gap-3">
+      <!-- Left sidebar: shortcuts, nested folders, genres -->
+      {#if showSidebar}
+        <aside
+          aria-label="Library navigation"
+          class="hidden w-52 shrink-0 flex-col gap-4 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-3 text-xs lg:flex dark:border-neutral-800 dark:bg-neutral-900"
         >
-          <tr>
-            <th class="px-3 py-2">Track</th>
-            <th class="hidden px-3 py-2 sm:table-cell">Artist</th>
-            <th class="px-3 py-2">Format</th>
-            <th class="px-3 py-2 text-right">Duration</th>
-            <th class="px-3 py-2">Original tag</th>
-            <th class="px-3 py-2">Effective genre</th>
-            <th class="px-3 py-2">Status</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-neutral-200/80 dark:divide-neutral-800/80">
-          {#each filteredTracks as track (track.id)}
-            {@const res = resolutionLabel(track)}
-            <tr class="hover:bg-neutral-50 dark:hover:bg-neutral-800/40">
-              <td class="max-w-56 px-3 py-2">
-                <div class="truncate font-medium text-neutral-900 dark:text-neutral-100">
-                  {trackDisplayTitle(track)}
-                </div>
-                <div class="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-                  {track.folderPath.split('/').filter(Boolean).pop() ?? ''}/{track.filename}
-                </div>
-              </td>
-              <td
-                class="hidden max-w-36 truncate px-3 py-2 text-neutral-600 sm:table-cell dark:text-neutral-400"
-              >
-                {track.artist ?? '—'}
-              </td>
-              <td class="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">
-                {track.format}
-              </td>
-              <td
-                class="px-3 py-2 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
-              >
-                {formatDuration(track.durationSecs)}
-              </td>
-              <td class="max-w-44 px-3 py-2 text-xs">
-                {#if track.originalGenres.length === 0}
-                  <span class="text-neutral-400">Empty</span>
-                {:else}
-                  <span
-                    class={track.resolution.kind === 'unrecognized' ||
-                    track.resolution.kind === 'conflict' ||
-                    track.resolution.kind === 'locked_format'
-                      ? 'rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-800 dark:text-amber-200'
-                      : 'text-neutral-700 dark:text-neutral-300'}
-                  >
-                    {track.originalGenres.join('; ')}
+          <div>
+            <h3 class="mb-1.5 text-[10px] font-semibold tracking-wider text-neutral-500 uppercase">
+              Views
+            </h3>
+            <ul class="space-y-0.5">
+              <li>
+                <button
+                  type="button"
+                  onclick={() => {
+                    quickFilter = 'all';
+                    selectedFolderPath = '';
+                  }}
+                  class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
+                    quickFilter === 'all' && !selectedFolderPath
+                      ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950'
+                      : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                  }`}
+                >
+                  <span>All tracks</span>
+                  <span class="tabular-nums opacity-70">{snapshot.counts.total}</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onclick={() => (quickFilter = 'missing')}
+                  class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
+                    quickFilter === 'missing'
+                      ? 'bg-amber-500/20 font-medium text-amber-900 dark:text-amber-200'
+                      : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                  }`}
+                >
+                  <span>Missing genre</span>
+                  <span class="tabular-nums opacity-70">
+                    {snapshot.counts.missingFresh + snapshot.counts.missingLater}
                   </span>
-                  {#if track.resolution.kind === 'locked_format'}
-                    <span
-                      class="ml-1 rounded bg-neutral-500/15 px-1 py-0.5 text-[10px] font-medium text-neutral-600 dark:text-neutral-300"
-                      title="Non-standard embedded tag shown read-only until converted to AIFF"
-                    >
-                      non-standard
-                    </span>
-                  {/if}
-                {/if}
-                {#if track.sourceTagsChanged}
-                  <span
-                    class="ml-1 rounded bg-amber-500/15 px-1 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
-                    title="Source tag changed on disk since previous scan"
-                  >
-                    changed
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onclick={() => (quickFilter = 'review')}
+                  class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
+                    quickFilter === 'review'
+                      ? 'bg-amber-500/20 font-medium text-amber-900 dark:text-amber-200'
+                      : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                  }`}
+                >
+                  <span>Review / conflict</span>
+                  <span class="tabular-nums opacity-70">
+                    {snapshot.counts.unrecognized + snapshot.counts.conflict}
                   </span>
-                {/if}
-              </td>
-              <td class="px-3 py-2 text-xs font-medium {res.tone}">
-                {res.text}
-              </td>
-              <td class="px-3 py-2 text-xs">
-                {#if track.availability.status === 'available'}
-                  {#if track.id3Locked}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onclick={() => (quickFilter = 'locked')}
+                  class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
+                    quickFilter === 'locked'
+                      ? 'bg-amber-500/20 font-medium text-amber-900 dark:text-amber-200'
+                      : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                  }`}
+                >
+                  <span>Locked (non-ID3)</span>
+                  <span class="tabular-nums opacity-70">{snapshot.counts.lockedFormat}</span>
+                </button>
+              </li>
+              {#if mismatchCount > 0}
+                <li>
+                  <button
+                    type="button"
+                    onclick={() => (quickFilter = 'mismatch')}
+                    class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
+                      quickFilter === 'mismatch'
+                        ? 'bg-amber-500/20 font-medium text-amber-900 dark:text-amber-200'
+                        : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                    }`}
+                  >
+                    <span>Ext. mismatch</span>
+                    <span class="tabular-nums opacity-70">{mismatchCount}</span>
+                  </button>
+                </li>
+              {/if}
+              {#if snapshot.counts.offline > 0}
+                <li>
+                  <button
+                    type="button"
+                    onclick={() => (quickFilter = 'offline')}
+                    class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
+                      quickFilter === 'offline'
+                        ? 'bg-red-500/20 font-medium text-red-900 dark:text-red-200'
+                        : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                    }`}
+                  >
+                    <span>Offline</span>
+                    <span class="tabular-nums opacity-70">{snapshot.counts.offline}</span>
+                  </button>
+                </li>
+              {/if}
+              {#if snapshot.counts.unreadable > 0}
+                <li>
+                  <button
+                    type="button"
+                    onclick={() => (quickFilter = 'unreadable')}
+                    class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
+                      quickFilter === 'unreadable'
+                        ? 'bg-red-500/20 font-medium text-red-900 dark:text-red-200'
+                        : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                    }`}
+                  >
+                    <span>Unreadable</span>
+                    <span class="tabular-nums opacity-70">{snapshot.counts.unreadable}</span>
+                  </button>
+                </li>
+              {/if}
+            </ul>
+          </div>
+
+          {#if folderTreeRows.length > 0}
+            <div>
+              <h3
+                class="mb-1.5 text-[10px] font-semibold tracking-wider text-neutral-500 uppercase"
+              >
+                Folders
+              </h3>
+              <ul class="space-y-0.5">
+                {#each folderTreeRows as row (row.path)}
+                  <li>
                     <button
                       type="button"
-                      disabled={isBusy}
-                      onclick={() => (convertTrackIds = [track.id])}
-                      class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-50 dark:text-amber-200"
+                      onclick={() => {
+                        selectedFolderPath = selectedFolderPath === row.path ? '' : row.path;
+                        onSelectRoot('');
+                      }}
+                      style={`padding-left: ${8 + row.depth * 12}px`}
+                      class={`flex w-full items-center justify-between gap-1 rounded-md py-1 pr-2 text-left ${
+                        selectedFolderPath === row.path
+                          ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950'
+                          : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                      }`}
                     >
-                      Convert
+                      <span class="truncate" title={row.path}>{row.label}</span>
+                      <span class="shrink-0 tabular-nums opacity-65">{row.count}</span>
                     </button>
-                  {:else}
-                    <span class="text-neutral-500 dark:text-neutral-400">Available</span>
-                  {/if}
-                {:else if track.availability.status === 'offline'}
-                  <div class="flex items-center gap-1.5">
-                    <span class="text-red-600 dark:text-red-400">Offline</span>
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+
+          {#if snapshot.genres.length > 0}
+            <div>
+              <h3
+                class="mb-1.5 text-[10px] font-semibold tracking-wider text-neutral-500 uppercase"
+              >
+                Genres
+              </h3>
+              <ul class="space-y-0.5">
+                {#each snapshot.genres as g (g.id)}
+                  <li>
                     <button
                       type="button"
-                      onclick={() => onRetryTrack(track.id)}
-                      class="underline hover:text-neutral-900 dark:hover:text-neutral-100"
+                      onclick={() => onSelectGenre(selectedGenreId === g.id ? '' : g.id)}
+                      class={`flex w-full items-center justify-between gap-1 rounded-md px-2 py-1 text-left ${
+                        selectedGenreId === g.id
+                          ? 'bg-amber-500/20 font-medium text-amber-900 dark:text-amber-200'
+                          : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                      }`}
                     >
-                      Retry
+                      <span class="truncate" title={g.fullPath}>{g.name}</span>
+                      <span class="shrink-0 tabular-nums opacity-65">{g.inclusiveCount}</span>
                     </button>
-                  </div>
-                {:else}
-                  <span class="text-red-600 dark:text-red-400" title={track.availability.reason}>
-                    Unreadable
-                  </span>
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+        </aside>
+      {/if}
+
+      <!-- Center pane: filters + breadcrumb + sortable multi-select table -->
+      <div class="flex min-w-0 flex-1 flex-col gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <label for="library-search" class="sr-only">Search tracks</label>
+          <input
+            id="library-search"
+            type="search"
+            value={searchQuery}
+            oninput={(e) => onSearchChange(e.currentTarget.value)}
+            placeholder="Search title, artist, filename, codec, or tag…"
+            class="min-w-48 flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:border-neutral-700 dark:bg-neutral-900"
+          />
+
+          <label for="library-root-filter" class="sr-only">Filter by folder</label>
+          <select
+            id="library-root-filter"
+            value={selectedRootId}
+            onchange={(e) => {
+              onSelectRoot(e.currentTarget.value);
+              selectedFolderPath = '';
+            }}
+            class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs dark:border-neutral-700 dark:bg-neutral-900"
+          >
+            <option value="">All folders ({snapshot.roots.length})</option>
+            {#each snapshot.roots as root (root.id)}
+              <option value={root.id}>
+                {root.path.split('/').filter(Boolean).pop() ?? root.path}
+              </option>
+            {/each}
+          </select>
+
+          <label for="library-genre-filter" class="sr-only">Filter by genre</label>
+          <select
+            id="library-genre-filter"
+            value={selectedGenreId}
+            onchange={(e) => onSelectGenre(e.currentTarget.value)}
+            class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs dark:border-neutral-700 dark:bg-neutral-900"
+          >
+            <option value="">All genres</option>
+            {#each snapshot.genres as g (g.id)}
+              <option value={g.id}>
+                {g.fullPath} ({directOnly ? g.directCount : g.inclusiveCount})
+              </option>
+            {/each}
+          </select>
+
+          {#if selectedGenreId}
+            <label
+              class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 py-1.5 text-xs text-neutral-700 dark:border-neutral-800 dark:text-neutral-300"
+            >
+              <input
+                type="checkbox"
+                checked={directOnly}
+                onchange={(e) => onToggleDirectOnly(e.currentTarget.checked)}
+                class="accent-amber-600"
+              />
+              Direct only
+            </label>
+          {/if}
+
+          <div class="relative">
+            <button
+              type="button"
+              onclick={() => (showColumnMenu = !showColumnMenu)}
+              class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            >
+              Columns
+            </button>
+            {#if showColumnMenu}
+              <div
+                class="absolute right-0 z-20 mt-1 flex w-40 flex-col gap-1 rounded-lg border border-neutral-200 bg-white p-2 text-xs shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
+              >
+                <label class="flex cursor-pointer items-center gap-2 px-1 py-0.5">
+                  <input type="checkbox" bind:checked={colArtist} class="accent-amber-600" />
+                  Artist
+                </label>
+                <label class="flex cursor-pointer items-center gap-2 px-1 py-0.5">
+                  <input type="checkbox" bind:checked={colCodec} class="accent-amber-600" />
+                  Codec
+                </label>
+                <label class="flex cursor-pointer items-center gap-2 px-1 py-0.5">
+                  <input type="checkbox" bind:checked={colSampleRate} class="accent-amber-600" />
+                  Sample rate
+                </label>
+                <label class="flex cursor-pointer items-center gap-2 px-1 py-0.5">
+                  <input type="checkbox" bind:checked={colBitrate} class="accent-amber-600" />
+                  Bitrate
+                </label>
+                <label class="flex cursor-pointer items-center gap-2 px-1 py-0.5">
+                  <input type="checkbox" bind:checked={colSize} class="accent-amber-600" />
+                  Size
+                </label>
+              </div>
+            {/if}
+          </div>
+
+          <button
+            type="button"
+            onclick={() => (showInspector = !showInspector)}
+            class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
+          >
+            {showInspector ? 'Hide inspector' : 'Inspector'}
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between text-[11px] text-neutral-500">
+          <span class="truncate">
+            {scopeBreadcrumb}
+            {#if quickFilter !== 'all'}
+              · {quickFilter}
+            {/if}
+            · <span class="tabular-nums">{filteredTracks.length}</span> shown
+          </span>
+          {#if selectedIds.size > 0}
+            <button type="button" onclick={() => selectedIds.clear()} class="underline">
+              Clear {selectedIds.size} selected
+            </button>
+          {/if}
+        </div>
+
+        <!-- Track table -->
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <div
+          class="min-h-0 flex-1 overflow-auto rounded-xl border border-neutral-200 bg-white focus:outline-none dark:border-neutral-800 dark:bg-neutral-900"
+          role="region"
+          aria-label="Tracks table"
+          tabindex="-1"
+          onkeydown={handleTableKeydown}
+        >
+          <table class="w-full border-collapse text-left text-sm">
+            <thead
+              class="sticky top-0 z-10 border-b border-neutral-200 bg-neutral-50 text-xs font-medium text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950/95 dark:text-neutral-400"
+            >
+              <tr>
+                <th class="w-8 px-2.5 py-2">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible tracks"
+                    checked={allVisibleSelected}
+                    onchange={toggleSelectAll}
+                    class="accent-amber-600"
+                  />
+                </th>
+                <th class="px-3 py-2" aria-sort={ariaSort('title')}>
+                  <button
+                    type="button"
+                    onclick={() => toggleSort('title')}
+                    class="hover:text-neutral-900 dark:hover:text-neutral-100"
+                  >
+                    Track {sortKey === 'title' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                  </button>
+                </th>
+                {#if colArtist}
+                  <th class="hidden px-3 py-2 sm:table-cell" aria-sort={ariaSort('artist')}>
+                    <button
+                      type="button"
+                      onclick={() => toggleSort('artist')}
+                      class="hover:text-neutral-900 dark:hover:text-neutral-100"
+                    >
+                      Artist {sortKey === 'artist' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                    </button>
+                  </th>
                 {/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-      {#if filteredTracks.length === 0}
-        <p class="p-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
-          No tracks match the current filters.
-        </p>
+                <th class="px-3 py-2" aria-sort={ariaSort('format')}>
+                  <button
+                    type="button"
+                    onclick={() => toggleSort('format')}
+                    class="hover:text-neutral-900 dark:hover:text-neutral-100"
+                  >
+                    Format {sortKey === 'format' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                  </button>
+                </th>
+                {#if colCodec}
+                  <th class="px-3 py-2" aria-sort={ariaSort('codec')}>
+                    <button
+                      type="button"
+                      onclick={() => toggleSort('codec')}
+                      class="hover:text-neutral-900 dark:hover:text-neutral-100"
+                    >
+                      Codec {sortKey === 'codec' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                    </button>
+                  </th>
+                {/if}
+                {#if colSampleRate}
+                  <th class="px-3 py-2 text-right" aria-sort={ariaSort('sampleRate')}>
+                    <button
+                      type="button"
+                      onclick={() => toggleSort('sampleRate')}
+                      class="hover:text-neutral-900 dark:hover:text-neutral-100"
+                    >
+                      Rate {sortKey === 'sampleRate' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                    </button>
+                  </th>
+                {/if}
+                {#if colBitrate}
+                  <th class="px-3 py-2 text-right" aria-sort={ariaSort('bitrate')}>
+                    <button
+                      type="button"
+                      onclick={() => toggleSort('bitrate')}
+                      class="hover:text-neutral-900 dark:hover:text-neutral-100"
+                    >
+                      Bitrate {sortKey === 'bitrate' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                    </button>
+                  </th>
+                {/if}
+                <th class="px-3 py-2 text-right" aria-sort={ariaSort('duration')}>
+                  <button
+                    type="button"
+                    onclick={() => toggleSort('duration')}
+                    class="hover:text-neutral-900 dark:hover:text-neutral-100"
+                  >
+                    Duration {sortKey === 'duration' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                  </button>
+                </th>
+                {#if colSize}
+                  <th class="px-3 py-2 text-right" aria-sort={ariaSort('size')}>
+                    <button
+                      type="button"
+                      onclick={() => toggleSort('size')}
+                      class="hover:text-neutral-900 dark:hover:text-neutral-100"
+                    >
+                      Size {sortKey === 'size' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                    </button>
+                  </th>
+                {/if}
+                <th class="px-3 py-2">Original tag</th>
+                <th class="px-3 py-2" aria-sort={ariaSort('genre')}>
+                  <button
+                    type="button"
+                    onclick={() => toggleSort('genre')}
+                    class="hover:text-neutral-900 dark:hover:text-neutral-100"
+                  >
+                    Effective genre {sortKey === 'genre' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                  </button>
+                </th>
+                <th class="px-3 py-2">Status</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-neutral-200/80 dark:divide-neutral-800/80">
+              {#each filteredTracks as track (track.id)}
+                {@const res = resolutionLabel(track)}
+                <tr
+                  onclick={() => (activeTrackId = track.id)}
+                  class={`cursor-pointer ${
+                    activeTrackId === track.id
+                      ? 'bg-amber-500/10 dark:bg-amber-500/15'
+                      : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
+                  }`}
+                >
+                  <td class="px-2.5 py-2" onclick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${trackDisplayTitle(track)}`}
+                      checked={selectedIds.has(track.id)}
+                      onchange={() => toggleSelectOne(track.id)}
+                      class="accent-amber-600"
+                    />
+                  </td>
+                  <td class="max-w-56 px-3 py-2">
+                    <div class="truncate font-medium text-neutral-900 dark:text-neutral-100">
+                      {trackDisplayTitle(track)}
+                    </div>
+                    <div class="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+                      {track.folderPath.split('/').filter(Boolean).pop() ?? ''}/{track.filename}
+                    </div>
+                  </td>
+                  {#if colArtist}
+                    <td
+                      class="hidden max-w-36 truncate px-3 py-2 text-neutral-600 sm:table-cell dark:text-neutral-400"
+                    >
+                      {track.artist ?? '—'}
+                    </td>
+                  {/if}
+                  <td class="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">
+                    {track.format}
+                    {#if track.extensionMismatch}
+                      <span
+                        class="ml-1 rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200"
+                        title={`Detected container: ${track.detectedContainer ?? 'unknown'}`}
+                      >
+                        !
+                      </span>
+                    {/if}
+                  </td>
+                  {#if colCodec}
+                    <td class="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">
+                      {track.codec ?? 'Unknown'}
+                    </td>
+                  {/if}
+                  {#if colSampleRate}
+                    <td
+                      class="px-3 py-2 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
+                    >
+                      {formatSampleRate(track.sampleRateHz)}
+                    </td>
+                  {/if}
+                  {#if colBitrate}
+                    <td
+                      class="px-3 py-2 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
+                    >
+                      {formatBitrate(track.bitrateKbps, track.bitrateKind)}
+                    </td>
+                  {/if}
+                  <td
+                    class="px-3 py-2 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
+                  >
+                    {formatDuration(track.durationSecs)}
+                  </td>
+                  {#if colSize}
+                    <td
+                      class="px-3 py-2 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
+                    >
+                      {formatBytes(track.fileSize)}
+                    </td>
+                  {/if}
+                  <td class="max-w-44 px-3 py-2 text-xs">
+                    {#if track.originalGenres.length === 0}
+                      <span class="text-neutral-400">Empty</span>
+                    {:else}
+                      <span
+                        class={track.resolution.kind === 'unrecognized' ||
+                        track.resolution.kind === 'conflict' ||
+                        track.resolution.kind === 'locked_format'
+                          ? 'rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-800 dark:text-amber-200'
+                          : 'text-neutral-700 dark:text-neutral-300'}
+                      >
+                        {track.originalGenres.join('; ')}
+                      </span>
+                      {#if track.resolution.kind === 'locked_format'}
+                        <span
+                          class="ml-1 rounded bg-neutral-500/15 px-1 py-0.5 text-[10px] font-medium text-neutral-600 dark:text-neutral-300"
+                          title="Non-standard embedded tag shown read-only until converted to AIFF"
+                        >
+                          non-standard
+                        </span>
+                      {/if}
+                    {/if}
+                    {#if track.sourceTagsChanged}
+                      <span
+                        class="ml-1 rounded bg-amber-500/15 px-1 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                        title="Source tag changed on disk since previous scan"
+                      >
+                        changed
+                      </span>
+                    {/if}
+                  </td>
+                  <td class="px-3 py-2 text-xs font-medium {res.tone}">
+                    {res.text}
+                  </td>
+                  <td class="px-3 py-2 text-xs" onclick={(e) => e.stopPropagation()}>
+                    {#if track.availability.status === 'available'}
+                      {#if track.id3Locked}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onclick={() => (convertTrackIds = [track.id])}
+                          class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-50 dark:text-amber-200"
+                        >
+                          Convert
+                        </button>
+                      {:else}
+                        <span class="text-neutral-500 dark:text-neutral-400">Available</span>
+                      {/if}
+                    {:else if track.availability.status === 'offline'}
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-red-600 dark:text-red-400">Offline</span>
+                        <button
+                          type="button"
+                          onclick={() => onRetryTrack(track.id)}
+                          class="underline hover:text-neutral-900 dark:hover:text-neutral-100"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    {:else}
+                      <span
+                        class="text-red-600 dark:text-red-400"
+                        title={track.availability.reason}
+                      >
+                        Unreadable
+                      </span>
+                    {/if}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+          {#if filteredTracks.length === 0}
+            <p class="p-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
+              No tracks match the current filters.
+            </p>
+          {/if}
+        </div>
+      </div>
+
+      <!-- Right Inspector (collapses below md) -->
+      {#if showInspector}
+        <div class="hidden h-full md:flex">
+          <TrackInspector
+            track={activeTrack}
+            {genreById}
+            {isBusy}
+            onConvertTrack={(id) => (convertTrackIds = [id])}
+            {onRetryTrack}
+            onClose={() => (showInspector = false)}
+          />
+        </div>
       {/if}
     </div>
   {/if}
