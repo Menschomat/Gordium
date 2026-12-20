@@ -1,0 +1,9 @@
+dist/
+node_modules/
+pnpm-lock.yaml
+src-tauri/target/
+src-tauri/Cargo.lock
+src-tauri/gen/
+.pnpm-store/
+.agent/
+.agents/
