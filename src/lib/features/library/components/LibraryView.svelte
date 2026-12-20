@@ -117,6 +117,7 @@
   const selectedIds = new SvelteSet<string>();
   const collapsedFolders = new SvelteSet<string>();
   const collapsedGenres = new SvelteSet<string>();
+  const autoInspectedIds = new SvelteSet<string>();
 
   function toggleFolderCollapse(path: string) {
     if (collapsedFolders.has(path)) {
@@ -382,6 +383,19 @@
   const activeTrack = $derived(
     activeTrackId ? (snapshot.tracks.find((t) => t.id === activeTrackId) ?? null) : null,
   );
+
+  $effect(() => {
+    const t = activeTrack;
+    if (
+      t &&
+      t.codec === null &&
+      t.availability.status === 'available' &&
+      !autoInspectedIds.has(t.id)
+    ) {
+      autoInspectedIds.add(t.id);
+      onRetryTrack(t.id);
+    }
+  });
 
   const selectedLockedIds = $derived(
     snapshot.tracks
