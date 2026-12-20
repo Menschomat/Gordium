@@ -1,11 +1,13 @@
 <script lang="ts">
   import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
+  import CaretDown from 'phosphor-svelte/lib/CaretDown';
+  import CaretRight from 'phosphor-svelte/lib/CaretRight';
   import Columns from 'phosphor-svelte/lib/Columns';
   import FolderOpen from 'phosphor-svelte/lib/FolderOpen';
   import FolderSimplePlus from 'phosphor-svelte/lib/FolderSimplePlus';
   import Info from 'phosphor-svelte/lib/Info';
   import SidebarSimple from 'phosphor-svelte/lib/SidebarSimple';
-  import { SvelteSet } from 'svelte/reactivity';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import {
     formatBitrate,
     formatBytes,
@@ -112,6 +114,24 @@
   let sortDir = $state<'asc' | 'desc'>('asc');
 
   const selectedIds = new SvelteSet<string>();
+  const collapsedFolders = new SvelteSet<string>();
+  const collapsedGenres = new SvelteSet<string>();
+
+  function toggleFolderCollapse(path: string) {
+    if (collapsedFolders.has(path)) {
+      collapsedFolders.delete(path);
+    } else {
+      collapsedFolders.add(path);
+    }
+  }
+
+  function toggleGenreCollapse(id: string) {
+    if (collapsedGenres.has(id)) {
+      collapsedGenres.delete(id);
+    } else {
+      collapsedGenres.add(id);
+    }
+  }
 
   // Configurable optional columns
   let colArtist = $state(true);
@@ -136,43 +156,98 @@
     depth: number;
     rootId: string;
     count: number;
+    hasChildren: boolean;
   }
 
   const folderTreeRows = $derived.by<FolderTreeRow[]>(() => {
     const rows: FolderTreeRow[] = [];
     for (const root of snapshot.roots) {
       const rootTracks = snapshot.tracks.filter((t) => t.rootId === root.id);
-      const rootLabel = root.path.split('/').filter(Boolean).pop() ?? root.path;
-      rows.push({
-        path: root.path,
-        label: rootLabel,
-        depth: 0,
-        rootId: root.id,
-        count: rootTracks.length,
-      });
+      const childrenByParent = new SvelteMap<string, string[]>();
+      const allPaths = new SvelteSet<string>([root.path]);
 
-      const subPaths = new SvelteSet<string>();
       for (const track of rootTracks) {
-        if (track.folderPath !== root.path && track.folderPath.startsWith(root.path + '/')) {
-          subPaths.add(track.folderPath);
+        if (!track.folderPath.startsWith(root.path + '/')) continue;
+        const rel = track.folderPath.slice(root.path.length + 1);
+        const parts = rel.split('/').filter(Boolean);
+        let cur = root.path;
+        for (const part of parts) {
+          const next = `${cur}/${part}`;
+          if (!allPaths.has(next)) {
+            allPaths.add(next);
+            const list = childrenByParent.get(cur) ?? [];
+            list.push(next);
+            childrenByParent.set(cur, list);
+          }
+          cur = next;
         }
       }
-      const sortedSubs = [...subPaths].sort((a, b) => a.localeCompare(b));
-      for (const sub of sortedSubs) {
-        const rel = sub.slice(root.path.length + 1);
-        const parts = rel.split('/').filter(Boolean);
-        const count = rootTracks.filter(
-          (t) => t.folderPath === sub || t.folderPath.startsWith(sub + '/'),
-        ).length;
+
+      const walk = (path: string, depth: number) => {
+        const label = path.split('/').filter(Boolean).pop() ?? path;
+        const count =
+          path === root.path
+            ? rootTracks.length
+            : rootTracks.filter((t) => t.folderPath === path || t.folderPath.startsWith(path + '/'))
+                .length;
+        const children = [...(childrenByParent.get(path) ?? [])].sort((a, b) => a.localeCompare(b));
         rows.push({
-          path: sub,
-          label: parts[parts.length - 1] ?? rel,
-          depth: Math.min(parts.length, 4),
+          path,
+          label,
+          depth: Math.min(depth, 5),
           rootId: root.id,
           count,
+          hasChildren: children.length > 0,
         });
-      }
+        if (!collapsedFolders.has(path)) {
+          for (const child of children) {
+            walk(child, depth + 1);
+          }
+        }
+      };
+
+      walk(root.path, 0);
     }
+    return rows;
+  });
+
+  interface GenreTreeRow {
+    genre: GenreView;
+    depth: number;
+    hasChildren: boolean;
+  }
+
+  const genreTreeRows = $derived.by<GenreTreeRow[]>(() => {
+    const childrenByParent = new SvelteMap<string | null, GenreView[]>();
+    for (const g of snapshot.genres) {
+      const key = g.parentId && genreById.has(g.parentId) ? g.parentId : null;
+      const list = childrenByParent.get(key) ?? [];
+      list.push(g);
+      childrenByParent.set(key, list);
+    }
+    const rows: GenreTreeRow[] = [];
+    const visited = new SvelteSet<string>();
+
+    const walk = (parentId: string | null, depth: number) => {
+      const children = [...(childrenByParent.get(parentId) ?? [])].sort(
+        (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
+      );
+      for (const g of children) {
+        if (visited.has(g.id)) continue;
+        visited.add(g.id);
+        const subChildren = childrenByParent.get(g.id) ?? [];
+        rows.push({
+          genre: g,
+          depth: Math.min(depth, 5),
+          hasChildren: subChildren.length > 0,
+        });
+        if (subChildren.length > 0 && !collapsedGenres.has(g.id)) {
+          walk(g.id, depth + 1);
+        }
+      }
+    };
+
+    walk(null, 0);
     return rows;
   });
 
@@ -679,15 +754,33 @@
               </h3>
               <ul class="space-y-0.5">
                 {#each folderTreeRows as row (row.path)}
-                  <li>
+                  <li class="flex items-center gap-0.5" style={`padding-left: ${row.depth * 12}px`}>
+                    {#if row.hasChildren}
+                      <button
+                        type="button"
+                        aria-label={collapsedFolders.has(row.path)
+                          ? `Expand ${row.label}`
+                          : `Collapse ${row.label}`}
+                        title={collapsedFolders.has(row.path) ? 'Expand folder' : 'Collapse folder'}
+                        onclick={() => toggleFolderCollapse(row.path)}
+                        class="inline-flex h-5 w-4 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+                      >
+                        {#if collapsedFolders.has(row.path)}
+                          <CaretRight size={11} aria-hidden="true" />
+                        {:else}
+                          <CaretDown size={11} aria-hidden="true" />
+                        {/if}
+                      </button>
+                    {:else}
+                      <span class="inline-block w-4 shrink-0" aria-hidden="true"></span>
+                    {/if}
                     <button
                       type="button"
                       onclick={() => {
                         selectedFolderPath = selectedFolderPath === row.path ? '' : row.path;
                         onSelectRoot('');
                       }}
-                      style={`padding-left: ${8 + row.depth * 12}px`}
-                      class={`flex w-full items-center justify-between gap-1 rounded-md py-1 pr-2 text-left ${
+                      class={`flex min-w-0 flex-1 items-center justify-between gap-1 rounded-md px-1.5 py-1 text-left ${
                         selectedFolderPath === row.path
                           ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950'
                           : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
@@ -702,7 +795,7 @@
             </div>
           {/if}
 
-          {#if snapshot.genres.length > 0}
+          {#if genreTreeRows.length > 0}
             <div>
               <h3
                 class="mb-1.5 text-[10px] font-semibold tracking-wider text-neutral-500 uppercase"
@@ -710,19 +803,43 @@
                 Genres
               </h3>
               <ul class="space-y-0.5">
-                {#each snapshot.genres as g (g.id)}
-                  <li>
+                {#each genreTreeRows as row (row.genre.id)}
+                  <li class="flex items-center gap-0.5" style={`padding-left: ${row.depth * 12}px`}>
+                    {#if row.hasChildren}
+                      <button
+                        type="button"
+                        aria-label={collapsedGenres.has(row.genre.id)
+                          ? `Expand ${row.genre.name}`
+                          : `Collapse ${row.genre.name}`}
+                        title={collapsedGenres.has(row.genre.id)
+                          ? 'Expand subgenres'
+                          : 'Collapse subgenres'}
+                        onclick={() => toggleGenreCollapse(row.genre.id)}
+                        class="inline-flex h-5 w-4 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+                      >
+                        {#if collapsedGenres.has(row.genre.id)}
+                          <CaretRight size={11} aria-hidden="true" />
+                        {:else}
+                          <CaretDown size={11} aria-hidden="true" />
+                        {/if}
+                      </button>
+                    {:else}
+                      <span class="inline-block w-4 shrink-0" aria-hidden="true"></span>
+                    {/if}
                     <button
                       type="button"
-                      onclick={() => onSelectGenre(selectedGenreId === g.id ? '' : g.id)}
-                      class={`flex w-full items-center justify-between gap-1 rounded-md px-2 py-1 text-left ${
-                        selectedGenreId === g.id
+                      onclick={() =>
+                        onSelectGenre(selectedGenreId === row.genre.id ? '' : row.genre.id)}
+                      class={`flex min-w-0 flex-1 items-center justify-between gap-1 rounded-md px-1.5 py-1 text-left ${
+                        selectedGenreId === row.genre.id
                           ? 'bg-amber-500/20 font-medium text-amber-900 dark:text-amber-200'
                           : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
                       }`}
                     >
-                      <span class="truncate" title={g.fullPath}>{g.name}</span>
-                      <span class="shrink-0 tabular-nums opacity-65">{g.inclusiveCount}</span>
+                      <span class="truncate" title={row.genre.fullPath}>{row.genre.name}</span>
+                      <span class="shrink-0 tabular-nums opacity-65">
+                        {row.genre.inclusiveCount}
+                      </span>
                     </button>
                   </li>
                 {/each}
