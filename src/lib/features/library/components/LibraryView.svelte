@@ -1,7 +1,5 @@
 <script lang="ts">
   import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
-  import CaretDown from 'phosphor-svelte/lib/CaretDown';
-  import CaretRight from 'phosphor-svelte/lib/CaretRight';
   import Columns from 'phosphor-svelte/lib/Columns';
   import FolderOpen from 'phosphor-svelte/lib/FolderOpen';
   import FolderSimplePlus from 'phosphor-svelte/lib/FolderSimplePlus';
@@ -41,6 +39,7 @@
   import BatchMetadataModal from './BatchMetadataModal.svelte';
   import ConvertFormatModal from './ConvertFormatModal.svelte';
   import FolderManagerModal from './FolderManagerModal.svelte';
+  import LibrarySidebar from './LibrarySidebar.svelte';
   import MetadataWorkbenchModal from './MetadataWorkbenchModal.svelte';
   import TrackInspector from './TrackInspector.svelte';
 
@@ -747,265 +746,27 @@
     <div class="flex min-h-0 flex-1 gap-3">
       <!-- Left sidebar: shortcuts, nested folders, genres -->
       {#if showSidebar}
-        <aside
-          aria-label="Library navigation"
-          class="hidden w-52 shrink-0 flex-col gap-4 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-3 text-xs lg:flex dark:border-neutral-800 dark:bg-neutral-900"
-        >
-          <div>
-            <h3
-              class="mb-1.5 text-2xs font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400"
-            >
-              Views
-            </h3>
-            <ul class="space-y-0.5">
-              <li>
-                <button
-                  type="button"
-                  onclick={() => {
-                    quickFilter = 'all';
-                    selectedFolderPath = '';
-                  }}
-                  class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
-                    quickFilter === 'all' && !selectedFolderPath
-                      ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950'
-                      : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
-                  }`}
-                >
-                  <span>All tracks</span>
-                  <span class="tabular-nums opacity-70">{snapshot.counts.total}</span>
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onclick={() => (quickFilter = 'missing')}
-                  class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
-                    quickFilter === 'missing'
-                      ? 'bg-amber-500/20 font-medium text-amber-900 dark:text-amber-200'
-                      : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
-                  }`}
-                >
-                  <span>Missing genre</span>
-                  <span class="tabular-nums opacity-70">
-                    {snapshot.counts.missingFresh + snapshot.counts.missingLater}
-                  </span>
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onclick={() => (quickFilter = 'review')}
-                  class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
-                    quickFilter === 'review'
-                      ? 'bg-amber-500/20 font-medium text-amber-900 dark:text-amber-200'
-                      : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
-                  }`}
-                >
-                  <span>Review / conflict</span>
-                  <span class="tabular-nums opacity-70">
-                    {snapshot.counts.unrecognized + snapshot.counts.conflict}
-                  </span>
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onclick={() => (quickFilter = 'locked')}
-                  class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
-                    quickFilter === 'locked'
-                      ? 'bg-amber-500/20 font-medium text-amber-900 dark:text-amber-200'
-                      : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
-                  }`}
-                >
-                  <span>Locked (non-ID3)</span>
-                  <span class="tabular-nums opacity-70">{snapshot.counts.lockedFormat}</span>
-                </button>
-              </li>
-              {#if incompatibleCount > 0}
-                <li>
-                  <button
-                    type="button"
-                    onclick={() => (quickFilter = 'incompatible')}
-                    class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
-                      quickFilter === 'incompatible'
-                        ? 'bg-red-500/20 font-medium text-red-900 dark:text-red-200'
-                        : 'text-red-700 hover:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/15'
-                    }`}
-                  >
-                    <span>Incompatible</span>
-                    <span class="tabular-nums opacity-80">{incompatibleCount}</span>
-                  </button>
-                </li>
-              {/if}
-              {#if reportedFailCount > 0}
-                <li>
-                  <button
-                    type="button"
-                    onclick={() => (quickFilter = 'reported_fail')}
-                    class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
-                      quickFilter === 'reported_fail'
-                        ? 'bg-red-500/20 font-medium text-red-900 dark:text-red-200'
-                        : 'text-red-700 hover:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/15'
-                    }`}
-                  >
-                    <span>Reported fail</span>
-                    <span class="tabular-nums opacity-80">{reportedFailCount}</span>
-                  </button>
-                </li>
-              {/if}
-              {#if mismatchCount > 0}
-                <li>
-                  <button
-                    type="button"
-                    onclick={() => (quickFilter = 'mismatch')}
-                    class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
-                      quickFilter === 'mismatch'
-                        ? 'bg-amber-500/20 font-medium text-amber-900 dark:text-amber-200'
-                        : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
-                    }`}
-                  >
-                    <span>Ext. mismatch</span>
-                    <span class="tabular-nums opacity-70">{mismatchCount}</span>
-                  </button>
-                </li>
-              {/if}
-              {#if snapshot.counts.offline > 0}
-                <li>
-                  <button
-                    type="button"
-                    onclick={() => (quickFilter = 'offline')}
-                    class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
-                      quickFilter === 'offline'
-                        ? 'bg-red-500/20 font-medium text-red-900 dark:text-red-200'
-                        : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
-                    }`}
-                  >
-                    <span>Offline</span>
-                    <span class="tabular-nums opacity-70">{snapshot.counts.offline}</span>
-                  </button>
-                </li>
-              {/if}
-              {#if snapshot.counts.unreadable > 0}
-                <li>
-                  <button
-                    type="button"
-                    onclick={() => (quickFilter = 'unreadable')}
-                    class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
-                      quickFilter === 'unreadable'
-                        ? 'bg-red-500/20 font-medium text-red-900 dark:text-red-200'
-                        : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
-                    }`}
-                  >
-                    <span>Unreadable</span>
-                    <span class="tabular-nums opacity-70">{snapshot.counts.unreadable}</span>
-                  </button>
-                </li>
-              {/if}
-            </ul>
-          </div>
-
-          {#if genreTreeRows.length > 0}
-            <div>
-              <h3
-                class="mb-1.5 text-2xs font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400"
-              >
-                Genres
-              </h3>
-              <ul class="space-y-0.5">
-                {#each genreTreeRows as row (row.genre.id)}
-                  <li class="flex items-center gap-0.5" style={`padding-left: ${row.depth * 12}px`}>
-                    {#if row.hasChildren}
-                      <button
-                        type="button"
-                        aria-label={collapsedGenres.has(row.genre.id)
-                          ? `Expand ${row.genre.name}`
-                          : `Collapse ${row.genre.name}`}
-                        title={collapsedGenres.has(row.genre.id)
-                          ? 'Expand subgenres'
-                          : 'Collapse subgenres'}
-                        onclick={() => toggleGenreCollapse(row.genre.id)}
-                        class="inline-flex h-5 w-4 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
-                      >
-                        {#if collapsedGenres.has(row.genre.id)}
-                          <CaretRight size={11} aria-hidden="true" />
-                        {:else}
-                          <CaretDown size={11} aria-hidden="true" />
-                        {/if}
-                      </button>
-                    {:else}
-                      <span class="inline-block w-4 shrink-0" aria-hidden="true"></span>
-                    {/if}
-                    <button
-                      type="button"
-                      onclick={() =>
-                        onSelectGenre(selectedGenreId === row.genre.id ? '' : row.genre.id)}
-                      class={`flex min-w-0 flex-1 items-center justify-between gap-1 rounded-md px-1.5 py-1 text-left ${
-                        selectedGenreId === row.genre.id
-                          ? 'bg-amber-500/20 font-medium text-amber-900 dark:text-amber-200'
-                          : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
-                      }`}
-                    >
-                      <span class="truncate" title={row.genre.fullPath}>{row.genre.name}</span>
-                      <span class="shrink-0 tabular-nums opacity-65">
-                        {row.genre.inclusiveCount}
-                      </span>
-                    </button>
-                  </li>
-                {/each}
-              </ul>
-            </div>
-          {/if}
-
-          {#if folderTreeRows.length > 0}
-            <div>
-              <h3
-                class="mb-1.5 text-2xs font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400"
-              >
-                Folders
-              </h3>
-              <ul class="space-y-0.5">
-                {#each folderTreeRows as row (row.path)}
-                  <li class="flex items-center gap-0.5" style={`padding-left: ${row.depth * 12}px`}>
-                    {#if row.hasChildren}
-                      <button
-                        type="button"
-                        aria-label={collapsedFolders.has(row.path)
-                          ? `Expand ${row.label}`
-                          : `Collapse ${row.label}`}
-                        title={collapsedFolders.has(row.path) ? 'Expand folder' : 'Collapse folder'}
-                        onclick={() => toggleFolderCollapse(row.path)}
-                        class="inline-flex h-5 w-4 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
-                      >
-                        {#if collapsedFolders.has(row.path)}
-                          <CaretRight size={11} aria-hidden="true" />
-                        {:else}
-                          <CaretDown size={11} aria-hidden="true" />
-                        {/if}
-                      </button>
-                    {:else}
-                      <span class="inline-block w-4 shrink-0" aria-hidden="true"></span>
-                    {/if}
-                    <button
-                      type="button"
-                      onclick={() => {
-                        selectedFolderPath = selectedFolderPath === row.path ? '' : row.path;
-                        onSelectRoot('');
-                      }}
-                      class={`flex min-w-0 flex-1 items-center justify-between gap-1 rounded-md px-1.5 py-1 text-left ${
-                        selectedFolderPath === row.path
-                          ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950'
-                          : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
-                      }`}
-                    >
-                      <span class="truncate" title={row.path}>{row.label}</span>
-                      <span class="shrink-0 tabular-nums opacity-65">{row.count}</span>
-                    </button>
-                  </li>
-                {/each}
-              </ul>
-            </div>
-          {/if}
-        </aside>
+        <LibrarySidebar
+          counts={snapshot.counts}
+          {quickFilter}
+          {selectedGenreId}
+          {selectedFolderPath}
+          {incompatibleCount}
+          {reportedFailCount}
+          {mismatchCount}
+          {genreTreeRows}
+          {folderTreeRows}
+          {collapsedGenres}
+          {collapsedFolders}
+          onQuickFilterChange={(f) => (quickFilter = f)}
+          {onSelectGenre}
+          onSelectFolderPath={(p) => {
+            selectedFolderPath = p;
+            if (p) onSelectRoot('');
+          }}
+          onToggleGenreCollapse={toggleGenreCollapse}
+          onToggleFolderCollapse={toggleFolderCollapse}
+        />
       {/if}
 
       <!-- Center pane: filters + breadcrumb + sortable multi-select table -->
