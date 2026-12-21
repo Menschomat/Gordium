@@ -208,36 +208,34 @@
             <div
               class="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-amber-900 dark:text-amber-200"
             >
-              <div class="flex items-center justify-between gap-2">
-                <p class="font-medium">
-                  Duplicate ({duplicateGroup.kind === 'exact_file' ? 'exact file' : 'same track'})
-                </p>
-                <div class="flex shrink-0 items-center gap-1.5">
-                  {#if track.id === duplicateGroup.recommendedKeepId}
-                    <span
-                      class="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-2xs font-semibold text-emerald-800 dark:text-emerald-200"
-                    >
-                      Recommended keep
-                    </span>
-                  {/if}
-                  {#if onResolveDuplicates}
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      title="Keep the recommended copy and move the others to Trash"
-                      onclick={() =>
-                        onResolveDuplicates(
-                          duplicateGroup.recommendedKeepId,
-                          duplicateGroup.trackIds.filter(
-                            (id) => id !== duplicateGroup.recommendedKeepId,
-                          ),
-                        )}
-                      class="rounded-md bg-emerald-600 px-2 py-0.5 text-2xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
-                    >
-                      Resolve
-                    </button>
-                  {/if}
-                </div>
+              <p class="font-medium">
+                Duplicate ({duplicateGroup.kind === 'exact_file' ? 'exact file' : 'same track'})
+              </p>
+              <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {#if track.id === duplicateGroup.recommendedKeepId}
+                  <span
+                    class="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-2xs font-semibold whitespace-nowrap text-emerald-800 dark:text-emerald-200"
+                  >
+                    Recommended keep
+                  </span>
+                {/if}
+                {#if onResolveDuplicates}
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    title="Keep the recommended copy and move the others to Trash"
+                    onclick={() =>
+                      onResolveDuplicates(
+                        duplicateGroup.recommendedKeepId,
+                        duplicateGroup.trackIds.filter(
+                          (id) => id !== duplicateGroup.recommendedKeepId,
+                        ),
+                      )}
+                    class="rounded-md bg-emerald-600 px-2 py-0.5 text-2xs font-medium whitespace-nowrap text-white hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    Resolve
+                  </button>
+                {/if}
               </div>
               <p class="mt-1 opacity-90">{duplicateGroup.reason}</p>
               {#if duplicatePeers.length > 0}
