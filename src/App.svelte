@@ -38,6 +38,7 @@
     seedExampleGenres,
     setPinnedGenres,
     suggestTrackMetadata,
+    syncTrackFromSoundCloud,
     trashTrack,
     undoLastAction,
     updateRule,
@@ -236,6 +237,14 @@
     showStatus(
       `Rescan complete: ${summary.newlyAdded} added, ${summary.updated} updated, ${summary.markedOffline} offline, ${summary.tagsChanged} changed tag(s).`,
     );
+  }
+
+  async function handleSyncSoundCloud(trackId: string, url: string): Promise<boolean> {
+    const next = await runAction(() => syncTrackFromSoundCloud(trackId, url));
+    if (!next) return false;
+    snapshot = next;
+    showStatus('Synced info & cover from SoundCloud.');
+    return true;
   }
 
   async function handleUndo() {
@@ -713,6 +722,7 @@
         onAddSourceLink={handleAddSourceLink}
         onRemoveSourceLink={handleRemoveSourceLink}
         onLookupMusicBrainz={handleLookupMusicBrainz}
+        onSyncSoundCloud={handleSyncSoundCloud}
         onReturnToLibrary={() => (activeTab = 'library')}
       />
     {/if}

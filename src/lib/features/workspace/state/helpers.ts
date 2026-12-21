@@ -68,12 +68,66 @@ export function trackDisplayTitle(track: ResolvedTrackView): string {
   return track.title && track.title.trim().length > 0 ? track.title : track.filename;
 }
 
-/** Strips brackets, quotes, and search-control punctuation for external provider queries. */
+/** Strips brackets, catalog codes, upload noise, and search-control punctuation for SoundCloud queries. */
 export function sanitizeSearchQuery(raw: string): string {
-  return raw
+  const cleaned = raw
+    // Leading track / vinyl side numbers (e.g. "01 - ", "A1 - ", "B2. ").
+    .replace(/^\s*(?:[A-Da-d]\d|\d{1,3})\s*[-._)]+\s*/u, '')
+    // Common DJ upload / mastering / video noise phrases.
+    .replace(
+      /\b(?:official\s+(?:visualizer|music\s+video|video|audio)|lyric\s+video|free\s+(?:download|dl)|master\s*v?\d+|premieres?|out\s+now)\b/giu,
+      ' ',
+    )
+    // Technical specs (dB, kbps, bit depth, sample rate).
+    .replace(/[-+]?\d+(?:\.\d+)?\s*db\b/giu, ' ')
+    .replace(/\b\d{2,3}\s*kbps\b/giu, ' ')
+    .replace(/\b(?:16|24|32)\s*bit\b/giu, ' ')
+    .replace(/\b(?:44\.1|48|88\.2|96)\s*khz\b/giu, ' ')
+    // Uppercase label catalog codes (e.g. VNR053, CAT-042, KNG004).
+    .replace(/\b[A-Z]{2,6}[-_]?\d{2,5}\b/g, ' ')
+    // Apostrophes removed so contractions stay one token.
     .replace(/['’]/g, '')
+    // Replace remaining punctuation/brackets/control chars with spaces.
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
+
+  // Collapse immediately repeated 1-3 word prefixes (e.g. "KALTE LIEBE Kalte Liebe Rosen Sind Rot").
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  for (let len = 3; len >= 1; len -= 1) {
+    if (words.length >= len * 2) {
+      const first = words.slice(0, len).join(' ').toLowerCase();
+      const second = words
+        .slice(len, len * 2)
+        .join(' ')
+        .toLowerCase();
+      if (first === second) {
+        return words.slice(len).join(' ');
+      }
+    }
+  }
+  return words.join(' ');
+}
+
+/** Builds a clean SoundCloud search query without duplicating an artist prefix already inside the title. */
+export function buildSoundCloudSearchQuery(
+  artist: string | null,
+  title: string | null,
+  filename: string,
+): string {
+  const stem = filename.replace(/\.[^.]+$/, '');
+  const cleanArtist = artist?.trim() ?? '';
+  const cleanTitle = title?.trim() ?? '';
+  if (cleanArtist && cleanTitle) {
+    const normArtist = sanitizeSearchQuery(cleanArtist).toLowerCase();
+    const normTitle = sanitizeSearchQuery(cleanTitle).toLowerCase();
+    const raw =
+      normArtist && (normTitle === normArtist || normTitle.startsWith(`${normArtist} `))
+        ? cleanTitle
+        : `${cleanArtist} ${cleanTitle}`;
+    return sanitizeSearchQuery(raw) || raw;
+  }
+  const fallback = [cleanArtist, cleanTitle].filter(Boolean).join(' ').trim() || stem;
+  return sanitizeSearchQuery(fallback) || fallback;
 }
 
 export function isTrackSwipeEligible(track: ResolvedTrackView): boolean {

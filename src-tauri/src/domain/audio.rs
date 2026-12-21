@@ -164,6 +164,43 @@ pub fn write_metadata_to_file(
     Ok(())
 }
 
+/// Replaces the front cover artwork on a standard tag-capable audio file in place.
+pub fn write_artwork_to_file(path: &Path, image_bytes: &[u8], mime: &str) -> Result<(), String> {
+    use lofty::picture::{MimeType, Picture, PictureType};
+
+    let tag_type = standard_tag_type_for_path(path)?;
+    let mime_type = match mime {
+        "image/jpeg" => MimeType::Jpeg,
+        "image/png" => MimeType::Png,
+        "image/webp" => MimeType::Unknown("image/webp".to_owned()),
+        other => return Err(format!("Unsupported artwork MIME type: {other}")),
+    };
+
+    let mut tagged = Probe::open(path)
+        .map_err(|e| format!("Failed to open audio file for artwork: {e}"))?
+        .options(relaxed_tag_parse_options(false))
+        .read()
+        .map_err(|e| format!("Failed to read audio tags: {e}"))?;
+
+    if tagged.tag(tag_type).is_none() {
+        tagged.insert_tag(Tag::new(tag_type));
+    }
+    let tag = tagged
+        .tag_mut(tag_type)
+        .ok_or_else(|| "Unable to access standard tag container.".to_owned())?;
+
+    let picture = Picture::unchecked(image_bytes.to_vec())
+        .pic_type(PictureType::CoverFront)
+        .mime_type(mime_type)
+        .build();
+    tag.remove_picture_type(PictureType::CoverFront);
+    tag.push_picture(picture);
+
+    tag.save_to_path(path, relaxed_tag_write_options())
+        .map_err(|e| format!("Failed to write artwork to file: {e}"))?;
+    Ok(())
+}
+
 pub fn content_type_for_path(path: &Path) -> &'static str {
     match path
         .extension()

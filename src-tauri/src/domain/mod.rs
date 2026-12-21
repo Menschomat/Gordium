@@ -5,6 +5,7 @@ pub mod model;
 pub mod musicbrainz;
 pub mod players;
 pub mod resolution;
+pub mod soundcloud;
 pub mod store;
 pub mod stream_server;
 

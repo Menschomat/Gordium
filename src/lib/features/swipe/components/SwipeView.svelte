@@ -18,9 +18,9 @@
     type WorkspaceSnapshot,
   } from '$lib/features/workspace/api/workspace';
   import {
+    buildSoundCloudSearchQuery,
     genreDisplayLabel,
     isTrackSwipeEligible,
-    sanitizeSearchQuery,
     trackDisplayTitle,
     type SwipeMode,
   } from '$lib/features/workspace/state/helpers';
@@ -62,6 +62,7 @@
           localDurationSecs: number | null,
         ) => Promise<MusicBrainzCandidate[] | null>)
       | undefined;
+    onSyncSoundCloud?: ((trackId: string, url: string) => Promise<boolean>) | undefined;
     onReturnToLibrary: () => void;
   }
 
@@ -82,6 +83,7 @@
     onAddSourceLink,
     onRemoveSourceLink,
     onLookupMusicBrainz,
+    onSyncSoundCloud,
     onReturnToLibrary,
   }: Props = $props();
 
@@ -98,6 +100,9 @@
   let pickerSearch = $state('');
   let isPinEditorOpen = $state(false);
   let isMetadataOpen = $state(false);
+  let soundCloudUrl = $state('');
+  let isSyncingSoundCloud = $state(false);
+  let isDropActive = $state(false);
   let pendingTrashTrack = $state<ResolvedTrackView | null>(null);
   let quickGenreName = $state('');
   let showUnavailable = $state(false);
@@ -402,17 +407,23 @@
     }
   }
 
-  function buildSearchQuery(track: ResolvedTrackView): string {
-    return (
-      [track.artist, track.title].filter(Boolean).join(' ').trim() ||
-      track.filename.replace(/\.[^.]+$/, '')
-    );
-  }
+  let lastTrackId: string | null = null;
+  $effect(() => {
+    const tid = currentTrack?.id ?? null;
+    if (tid !== lastTrackId) {
+      lastTrackId = tid;
+      soundCloudUrl = '';
+      isDropActive = false;
+    }
+  });
 
   async function handleOpenSoundCloudSearch() {
     if (!currentTrack) return;
-    const rawQuery = buildSearchQuery(currentTrack);
-    const query = sanitizeSearchQuery(rawQuery) || rawQuery;
+    const query = buildSoundCloudSearchQuery(
+      currentTrack.artist,
+      currentTrack.title,
+      currentTrack.filename,
+    );
     const url = `https://soundcloud.com/search?q=${encodeURIComponent(query)}`;
     try {
       await openExternalUrl(url);
@@ -425,6 +436,34 @@
         lastActionFeedback = 'Unable to open SoundCloud search';
       }
     }
+  }
+
+  async function handleSyncSoundCloudSubmit(rawUrl?: string) {
+    if (!currentTrack || !onSyncSoundCloud || isSyncingSoundCloud || isBusy) return;
+    const trimmed = (rawUrl ?? soundCloudUrl).trim();
+    if (!trimmed) return;
+    isSyncingSoundCloud = true;
+    try {
+      const ok = await onSyncSoundCloud(currentTrack.id, trimmed);
+      if (ok) {
+        soundCloudUrl = '';
+        lastActionFeedback = 'Synced info & cover from SoundCloud';
+      }
+    } finally {
+      isSyncingSoundCloud = false;
+    }
+  }
+
+  function handleSoundCloudDrop(event: DragEvent) {
+    event.preventDefault();
+    isDropActive = false;
+    const dropped =
+      event.dataTransfer?.getData('text/uri-list')?.split(/\r?\n/)[0]?.trim() ||
+      event.dataTransfer?.getData('text/plain')?.trim() ||
+      '';
+    if (!dropped) return;
+    soundCloudUrl = dropped;
+    void handleSyncSoundCloudSubmit(dropped);
   }
 
   const canLookupMetadata = $derived(
@@ -699,6 +738,44 @@
           onSkipRequested={() => void handleDefer()}
         />
       </div>
+
+      {#if onSyncSoundCloud}
+        <form
+          data-no-swipe="true"
+          onsubmit={(event) => {
+            event.preventDefault();
+            void handleSyncSoundCloudSubmit();
+          }}
+          ondragover={(event) => {
+            event.preventDefault();
+            isDropActive = true;
+          }}
+          ondragleave={() => (isDropActive = false)}
+          ondrop={handleSoundCloudDrop}
+          class={`mt-3 flex items-center gap-2 rounded-lg border border-dashed px-2.5 py-1.5 text-xs transition-colors ${
+            isDropActive
+              ? 'border-amber-500 bg-amber-500/10'
+              : 'border-neutral-300 bg-neutral-50/70 dark:border-neutral-700 dark:bg-neutral-950/40'
+          }`}
+        >
+          <label for="swipe-soundcloud-url" class="sr-only">SoundCloud track URL</label>
+          <input
+            id="swipe-soundcloud-url"
+            type="url"
+            bind:value={soundCloudUrl}
+            disabled={isSyncingSoundCloud || isBusy}
+            placeholder="Drop or paste SoundCloud link to sync info & cover…"
+            class="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
+          />
+          <button
+            type="submit"
+            disabled={!soundCloudUrl.trim() || isSyncingSoundCloud || isBusy}
+            class="shrink-0 rounded-md bg-amber-600 px-2.5 py-1 text-2xs font-medium text-white hover:bg-amber-500 disabled:opacity-40"
+          >
+            {isSyncingSoundCloud ? 'Syncing…' : 'Sync'}
+          </button>
+        </form>
+      {/if}
     </article>
 
     <!-- Fixed action buttons below card -->

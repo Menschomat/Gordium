@@ -174,6 +174,21 @@ pub fn open_external_url(url: String) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+pub async fn sync_track_from_soundcloud(
+    track_id: String,
+    url: String,
+    store: State<'_, Arc<LibraryStore>>,
+) -> Result<WorkspaceSnapshot, String> {
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let sync = crate::domain::soundcloud::fetch_soundcloud_oembed(&url)?;
+        store.apply_soundcloud_sync(&track_id, sync)
+    })
+    .await
+    .map_err(|e| format!("SoundCloud sync task failed: {e}"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::validate_external_search_url;

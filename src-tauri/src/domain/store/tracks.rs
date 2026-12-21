@@ -2,13 +2,14 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::super::audio::{
-    is_id3_standard_format, write_genre_tags_to_file, write_metadata_to_file,
+    is_id3_standard_format, write_artwork_to_file, write_genre_tags_to_file, write_metadata_to_file,
 };
 use super::super::metadata::{build_source_link, suggest_metadata_from_filename};
 use super::super::model::{
     MAX_PINNED_GENRES, ParsedMetadataSuggestion, PlaybackReport, PlaybackReportStatus,
     SourceLinkKind, TrackAvailability, TrackMetadataUpdate, WorkspaceSnapshot,
 };
+use super::super::soundcloud::SoundCloudTrackSync;
 use super::super::{convert, musicbrainz, players};
 use super::LibraryStore;
 
@@ -314,6 +315,84 @@ impl LibraryStore {
         Self::commit(
             &mut inner,
             Some(format!("Update metadata for \"{track_name}\"")),
+            Vec::new(),
+            before,
+        )?;
+        Ok(Self::build_snapshot(&inner))
+    }
+
+    /// Applies SoundCloud oEmbed metadata, artwork, and source link to a track.
+    pub fn apply_soundcloud_sync(
+        &self,
+        track_id: &str,
+        sync: SoundCloudTrackSync,
+    ) -> Result<WorkspaceSnapshot, String> {
+        let mut inner = self.lock()?;
+        let before = inner.state.clone();
+        let track = inner
+            .state
+            .tracks
+            .iter_mut()
+            .find(|t| t.id == track_id)
+            .ok_or_else(|| "Track not found.".to_owned())?;
+
+        if !sync.title.trim().is_empty() {
+            track.title = Some(sync.title.trim().to_owned());
+        }
+        if !sync.artist.trim().is_empty() {
+            track.artist = Some(sync.artist.trim().to_owned());
+        }
+        if let Some(ref data_url) = sync.artwork_data_url {
+            track.artwork_data_url = Some(data_url.clone());
+        }
+
+        let already_linked = track
+            .source_links
+            .iter()
+            .any(|l| l.url.eq_ignore_ascii_case(&sync.canonical_url));
+        if !already_linked
+            && let Ok(link) = build_source_link(
+                "SoundCloud",
+                &sync.canonical_url,
+                SourceLinkKind::ExactRecording,
+                Some("Synced from SoundCloud".to_owned()),
+            )
+        {
+            track.source_links.push(link);
+        }
+
+        if is_id3_standard_format(&track.format)
+            && track.availability == TrackAvailability::Available
+        {
+            let p = Path::new(&track.canonical_path);
+            if p.exists() {
+                if let Err(err) = write_metadata_to_file(
+                    p,
+                    track.title.as_deref(),
+                    track.artist.as_deref(),
+                    None,
+                    None,
+                ) {
+                    inner.state = before;
+                    return Err(err);
+                }
+                if let (Some(bytes), Some(mime)) =
+                    (sync.artwork_bytes.as_deref(), sync.artwork_mime.as_deref())
+                    && let Err(err) = write_artwork_to_file(p, bytes, mime)
+                {
+                    inner.state = before;
+                    return Err(err);
+                }
+            }
+        }
+
+        let track_name = track
+            .title
+            .clone()
+            .unwrap_or_else(|| track.filename.clone());
+        Self::commit(
+            &mut inner,
+            Some(format!("Sync \"{track_name}\" from SoundCloud")),
             Vec::new(),
             before,
         )?;
