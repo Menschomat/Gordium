@@ -16,6 +16,7 @@
     type SwipeMode,
   } from '$lib/features/workspace/state/helpers';
   import Modal from '$lib/ui/Modal.svelte';
+  import PinEditorModal from './PinEditorModal.svelte';
   import WaveformPlayer from './WaveformPlayer.svelte';
 
   interface Props {
@@ -114,12 +115,20 @@
     ).length,
   );
 
+  const MAX_PINNED_GENRES = 12;
+
+  function shortcutLabel(index: number): string | null {
+    if (index < 9) return String(index + 1);
+    if (index === 9) return '0';
+    return null;
+  }
+
   const activePinnedGenres = $derived.by(() => {
     const pinned = snapshot.pinnedGenreIds
       .map((id) => genreById.get(id))
       .filter((g): g is GenreView => Boolean(g));
-    if (pinned.length > 0) return pinned.slice(0, 6);
-    return snapshot.genres.slice(0, 6);
+    if (pinned.length > 0) return pinned.slice(0, MAX_PINNED_GENRES);
+    return snapshot.genres.slice(0, MAX_PINNED_GENRES);
   });
 
   const filteredPickerGenres = $derived.by(() => {
@@ -316,7 +325,7 @@
       return;
     }
 
-    if (isEditing || pendingTrashTrack) return;
+    if (isEditing || pendingTrashTrack || isPickerOpen || isPinEditorOpen) return;
 
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
       event.preventDefault();
@@ -326,8 +335,8 @@
 
     if (!currentTrack) return;
 
-    if (/^[1-6]$/.test(event.key)) {
-      const idx = Number(event.key) - 1;
+    if (/^[0-9]$/.test(event.key)) {
+      const idx = event.key === '0' ? 9 : Number(event.key) - 1;
       const genre = activePinnedGenres[idx];
       if (genre) {
         event.preventDefault();
@@ -354,15 +363,9 @@
     }
   }
 
-  async function togglePin(genreId: string) {
-    const current = [...snapshot.pinnedGenreIds];
-    const idx = current.indexOf(genreId);
-    if (idx >= 0) {
-      current.splice(idx, 1);
-    } else if (current.length < 6) {
-      current.push(genreId);
-    }
-    await onSetPinnedGenres(current);
+  async function handleSavePinnedGenres(genreIds: string[]) {
+    await onSetPinnedGenres(genreIds);
+    isPinEditorOpen = false;
   }
 
   async function handleQuickCreateGenre(event: SubmitEvent) {
@@ -376,7 +379,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="mx-auto flex h-full w-full max-w-2xl flex-col gap-4">
+<div class="mx-auto flex h-full w-full max-w-3xl flex-col gap-4">
   <!-- Session bar -->
   <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
     <div class="flex items-center gap-2">
@@ -384,7 +387,7 @@
       <select
         id="swipe-scope"
         bind:value={scopeRootId}
-        class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 dark:border-neutral-700 dark:bg-neutral-900"
+        class="rounded-lg border border-neutral-300 bg-white py-1.5 dark:border-neutral-700 dark:bg-neutral-900"
       >
         <option value="">All music</option>
         {#each snapshot.roots as root (root.id)}
@@ -601,20 +604,22 @@
 
     <!-- Fixed action buttons below card -->
     <div class="space-y-2.5">
-      <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         {#each activePinnedGenres as genre, index (genre.id)}
           <button
             type="button"
             disabled={actionLock || isBusy}
             onclick={() => void handleAssign(genre.id)}
-            class="flex items-center justify-between gap-2 rounded-xl border border-neutral-300 bg-white px-3.5 py-3 text-left text-sm font-medium hover:border-amber-500 hover:bg-amber-500/5 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:border-amber-500"
+            class="flex items-center justify-between gap-2 rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-left text-sm font-medium hover:border-amber-500 hover:bg-amber-500/5 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:border-amber-500"
           >
             <span class="truncate">{genreDisplayLabel(genre)}</span>
-            <kbd
-              class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs font-normal text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400"
-            >
-              {index + 1}
-            </kbd>
+            {#if shortcutLabel(index)}
+              <kbd
+                class="shrink-0 rounded bg-neutral-100 px-1.5 py-0.5 text-2xs font-normal text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400"
+              >
+                {shortcutLabel(index)}
+              </kbd>
+            {/if}
           </button>
         {/each}
       </div>
@@ -730,40 +735,13 @@
 {/if}
 
 {#if isPinEditorOpen}
-  <Modal
-    title="Pinned genre buttons (up to 6)"
-    titleId="pin-editor-title"
-    maxWidth="max-w-md"
+  <PinEditorModal
+    genres={snapshot.genres}
+    pinnedGenreIds={snapshot.pinnedGenreIds}
+    maxPins={MAX_PINNED_GENRES}
+    onSave={handleSavePinnedGenres}
     onClose={() => (isPinEditorOpen = false)}
-  >
-    <ul class="max-h-64 space-y-1 overflow-y-auto text-sm">
-      {#each snapshot.genres as g (g.id)}
-        <li>
-          <label
-            class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800"
-          >
-            <input
-              type="checkbox"
-              checked={snapshot.pinnedGenreIds.includes(g.id)}
-              onchange={() => void togglePin(g.id)}
-              class="accent-amber-600"
-            />
-            <span>{g.fullPath}</span>
-          </label>
-        </li>
-      {/each}
-    </ul>
-
-    {#snippet footer()}
-      <button
-        type="button"
-        onclick={() => (isPinEditorOpen = false)}
-        class="rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-neutral-100 dark:text-neutral-950"
-      >
-        Done
-      </button>
-    {/snippet}
-  </Modal>
+  />
 {/if}
 
 {#if isPickerOpen}

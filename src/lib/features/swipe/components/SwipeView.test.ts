@@ -270,4 +270,86 @@ describe('SwipeView', () => {
     expect(onTrashTrack).toHaveBeenCalledWith('t-a');
     expect(await screen.findByText('Track B')).toBeInTheDocument();
   });
+
+  it('locks unpinned genres at 12 pins without checkboxes and assigns 10th pin via 0 key', async () => {
+    const user = userEvent.setup();
+    const onSetPinnedGenres = vi.fn().mockResolvedValue(undefined);
+    const onAssignTrack = vi.fn().mockResolvedValue(true);
+
+    const genres = Array.from({ length: 13 }, (_, idx) => ({
+      id: `g-${idx + 1}`,
+      name: `Genre ${idx + 1}`,
+      parentId: null,
+      sortOrder: idx,
+      fullPath: `Genre ${idx + 1}`,
+      hasNameCollision: false,
+      directCount: 0,
+      inclusiveCount: 0,
+    }));
+    const pinnedGenreIds = genres.slice(0, 12).map((g) => g.id);
+
+    render(SwipeView, {
+      snapshot: {
+        ...makeSwipeSnapshot(),
+        genres,
+        pinnedGenreIds,
+      },
+      mode: 'fresh',
+      isBusy: false,
+      onModeChange: vi.fn(),
+      onAssignTrack,
+      onDeferTrack: vi.fn().mockResolvedValue(true),
+      onTrashTrack: vi.fn().mockResolvedValue(true),
+      onUndo: vi.fn().mockResolvedValue(undefined),
+      onSetPinnedGenres,
+      onCreateGenre: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn().mockResolvedValue(undefined),
+      onReturnToLibrary: vi.fn(),
+    });
+
+    // Pressing "0" assigns the 10th pinned genre.
+    await fireEvent.keyDown(window, { key: '0' });
+    expect(onAssignTrack).toHaveBeenCalledWith('t-a', 'g-10');
+
+    // Open the pin editor modal.
+    await user.click(screen.getByRole('button', { name: 'Pins' }));
+    expect(screen.getByRole('dialog', { name: 'Pinned genre buttons' })).toBeInTheDocument();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.getByText('12 / 12 pinned')).toBeInTheDocument();
+
+    // 13th unpinned genre is locked (disabled).
+    const genre13Btn = screen.getByRole('button', { name: /Genre 13/i });
+    expect(genre13Btn).toBeDisabled();
+
+    // Digits inside the pin modal must not trigger track assignment.
+    onAssignTrack.mockClear();
+    await fireEvent.keyDown(window, { key: '1' });
+    expect(onAssignTrack).not.toHaveBeenCalled();
+
+    // Unpin Genre 1, which unlocks Genre 13.
+    await user.click(screen.getByRole('button', { name: 'Unpin Genre 1' }));
+    expect(screen.getByText('11 / 12 pinned')).toBeInTheDocument();
+    expect(genre13Btn).not.toBeDisabled();
+
+    // Pin Genre 13 and save once.
+    await user.click(genre13Btn);
+    expect(screen.getByText('12 / 12 pinned')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save pins' }));
+
+    expect(onSetPinnedGenres).toHaveBeenCalledTimes(1);
+    expect(onSetPinnedGenres).toHaveBeenCalledWith([
+      'g-2',
+      'g-3',
+      'g-4',
+      'g-5',
+      'g-6',
+      'g-7',
+      'g-8',
+      'g-9',
+      'g-10',
+      'g-11',
+      'g-12',
+      'g-13',
+    ]);
+  });
 });
