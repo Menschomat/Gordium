@@ -11,6 +11,7 @@ export interface RekordboxTrackDiff {
   trackId: string;
   filename: string;
   format: string;
+  convertedFromFormat: string | null;
   id3Locked: boolean;
   canonicalPath: string;
   diffs: RekordboxFieldDiff[];
@@ -20,6 +21,7 @@ export interface RekordboxScanReport {
   xmlPath: string;
   rekordboxTrackCount: number;
   matchedCount: number;
+  formatConvertedCount: number;
   inSyncCount: number;
   diffTracks: RekordboxTrackDiff[];
   rekordboxOnlyCount: number;
@@ -41,6 +43,8 @@ export interface RekordboxExportReport {
   outputPath: string;
   exportedTracks: number;
   preservedCuesTracks: number;
+  relinkedTracks: number;
+  preservedPlaylists: boolean;
 }
 
 export function updateRekordboxSettings(settings: RekordboxSettings): Promise<WorkspaceSnapshot> {

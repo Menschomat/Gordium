@@ -28,6 +28,7 @@ describe('RekordboxView', () => {
       xmlPath: '/music/rekordbox.xml',
       rekordboxTrackCount: 2,
       matchedCount: 2,
+      formatConvertedCount: 1,
       inSyncCount: 0,
       rekordboxOnlyCount: 0,
       gordiumOnlyCount: 0,
@@ -36,6 +37,7 @@ describe('RekordboxView', () => {
           trackId: 't-1',
           filename: 'track.aiff',
           format: 'AIFF',
+          convertedFromFormat: 'WAV',
           id3Locked: false,
           canonicalPath: '/music/track.aiff',
           diffs: [{ field: 'genre', gordiumValue: 'Techno', rekordboxValue: 'Hard Techno' }],
@@ -44,6 +46,7 @@ describe('RekordboxView', () => {
           trackId: 't-wav',
           filename: 'locked.wav',
           format: 'WAV',
+          convertedFromFormat: null,
           id3Locked: true,
           canonicalPath: '/music/locked.wav',
           diffs: [{ field: 'artist', gordiumValue: null, rekordboxValue: 'DJ Test' }],
@@ -57,6 +60,8 @@ describe('RekordboxView', () => {
       outputPath: '/music/gordium-rekordbox.xml',
       exportedTracks: 2,
       preservedCuesTracks: 1,
+      relinkedTracks: 1,
+      preservedPlaylists: true,
     });
 
     render(RekordboxView, {
@@ -69,6 +74,8 @@ describe('RekordboxView', () => {
     });
 
     expect(await screen.findByText('track.aiff')).toBeInTheDocument();
+    expect(screen.getByText('1 format changed')).toBeInTheDocument();
+    expect(screen.getByText('WAV → AIFF')).toBeInTheDocument();
     expect(screen.getByLabelText('Select locked.wav')).toBeDisabled();
 
     await user.click(screen.getByRole('button', { name: 'Select all' }));
@@ -79,7 +86,9 @@ describe('RekordboxView', () => {
     await user.click(screen.getByRole('button', { name: 'Export Rekordbox XML' }));
     expect(onExportXml).toHaveBeenCalledWith(null);
     expect(
-      await screen.findByText(/Exported 2 tracks \(1 with preserved cues\)/i),
+      await screen.findByText(
+        /Exported 2 tracks \(1 relinked, 1 with preserved cues, playlists preserved\)/i,
+      ),
     ).toBeInTheDocument();
   });
 });

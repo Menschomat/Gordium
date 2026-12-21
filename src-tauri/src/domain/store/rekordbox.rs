@@ -7,7 +7,8 @@ use super::super::audio::{
 use super::super::model::{RekordboxSettings, TrackAvailability, WorkspaceSnapshot};
 use super::super::rekordbox::{
     RekordboxExportReport, RekordboxPullEntry, RekordboxPullReport, RekordboxScanReport,
-    compute_rekordbox_diff, export_rekordbox_xml, parse_rekordbox_xml,
+    build_missing_stem_index, compute_rekordbox_diff, export_rekordbox_xml, match_rekordbox_track,
+    parse_rekordbox_xml,
 };
 use super::LibraryStore;
 
@@ -89,10 +90,11 @@ impl LibraryStore {
         };
 
         let rb_tracks = parse_rekordbox_xml(Path::new(&xml_path))?;
-        let rb_by_path: HashMap<String, _> = rb_tracks
-            .into_iter()
-            .map(|t| (t.canonical_path.clone(), t))
+        let rb_by_path: HashMap<&str, _> = rb_tracks
+            .iter()
+            .map(|t| (t.canonical_path.as_str(), t))
             .collect();
+        let rb_missing_by_stem = build_missing_stem_index(&rb_tracks);
 
         let mut inner = self.lock()?;
         let before = inner.state.clone();
@@ -113,7 +115,8 @@ impl LibraryStore {
             else {
                 continue;
             };
-            let Some(rb) = rb_by_path.get(&track.canonical_path) else {
+            let Some((rb, _)) = match_rekordbox_track(track, &rb_by_path, &rb_missing_by_stem)
+            else {
                 continue;
             };
 

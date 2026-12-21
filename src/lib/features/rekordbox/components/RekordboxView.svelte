@@ -149,6 +149,13 @@
           >
             {scanReport.matchedCount} matched
           </span>
+          {#if scanReport.formatConvertedCount > 0}
+            <span
+              class="rounded-full bg-sky-500/15 px-2 py-0.5 text-2xs font-medium text-sky-800 tabular-nums dark:text-sky-200"
+            >
+              {scanReport.formatConvertedCount} format changed
+            </span>
+          {/if}
           <span
             class="rounded-full bg-amber-500/15 px-2 py-0.5 text-2xs font-medium text-amber-800 tabular-nums dark:text-amber-200"
           >
@@ -304,6 +311,14 @@
                     >
                       {track.format}
                     </span>
+                    {#if track.convertedFromFormat}
+                      <span
+                        title={`Rekordbox points to the old ${track.convertedFromFormat} file; exporting XML will relink cues & playlists to this ${track.format} file.`}
+                        class="rounded bg-sky-500/15 px-1.5 py-0.5 text-2xs font-medium text-sky-800 dark:text-sky-200"
+                      >
+                        {track.convertedFromFormat} → {track.format}
+                      </span>
+                    {/if}
                     {#if track.id3Locked}
                       <span
                         class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-2xs font-medium text-amber-800 dark:text-amber-200"
@@ -365,16 +380,23 @@
               Option B — Export Rekordbox XML
             </h3>
             <p class="mt-1.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Export a fresh <code>gordium-rekordbox.xml</code> for newly added or converted tracks.
-              Existing <code>&lt;TEMPO&gt;</code> beatgrids and
-              <code>&lt;POSITION_MARK&gt;</code> cues from your source XML are preserved.
+              Export a fresh <code>gordium-rekordbox.xml</code> with updated tags and file paths.
+              Format conversions (e.g. <code>WAV → AIFF</code>) are relinked by
+              <code>TrackID</code> so existing <code>&lt;TEMPO&gt;</code> beatgrids,
+              <code>&lt;POSITION_MARK&gt;</code> cues, and <code>&lt;PLAYLISTS&gt;</code> stay intact.
             </p>
+            <ol class="mt-3 list-decimal space-y-1 pl-4 text-neutral-700 dark:text-neutral-300">
+              <li>Click <strong>Export Rekordbox XML</strong> below.</li>
+              <li>In Rekordbox, delete the missing old <code>.wav</code> entries.</li>
+              <li>Import your tracks/playlists from the <strong>rekordbox xml</strong> sidebar.</li>
+            </ol>
             {#if lastExport}
               <p
                 class="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 font-mono text-2xs break-all text-emerald-800 dark:text-emerald-200"
               >
-                Exported {lastExport.exportedTracks} tracks ({lastExport.preservedCuesTracks} with preserved
-                cues) → {lastExport.outputPath}
+                Exported {lastExport.exportedTracks} tracks ({lastExport.relinkedTracks} relinked,
+                {lastExport.preservedCuesTracks} with preserved cues,
+                {lastExport.preservedPlaylists ? 'playlists preserved' : 'empty playlists'}) → {lastExport.outputPath}
               </p>
             {/if}
           </div>
