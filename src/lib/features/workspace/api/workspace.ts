@@ -133,7 +133,8 @@ export interface ResolvedTrackView {
   bitrateKbps: number | null;
   bitrateKind: string | null;
   channels: number | null;
-  artworkDataUrl: string | null;
+  hasArtwork: boolean;
+  modifiedMs?: number | null;
   originalGenres: string[];
   previousOriginalGenres: string[] | null;
   sourceTagsChanged: boolean;
@@ -282,6 +283,19 @@ export interface UndoResult {
 
 export function getAudioStreamUrl(trackId: string): Promise<string> {
   return invoke<string>('get_audio_stream_url', { trackId });
+}
+
+export function getArtworkBaseUrl(): Promise<string> {
+  return invoke<string>('get_artwork_base_url');
+}
+
+export function trackArtworkUrl(
+  baseUrl: string,
+  track: { id: string; hasArtwork: boolean; modifiedMs?: number | null },
+): string | null {
+  if (!baseUrl || !track.hasArtwork) return null;
+  const ver = track.modifiedMs ?? 0;
+  return `${baseUrl}/${encodeURIComponent(track.id)}?v=${ver}`;
 }
 
 export function formatError(err: unknown): string {

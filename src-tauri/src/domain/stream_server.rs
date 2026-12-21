@@ -8,10 +8,10 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::audio::content_type_for_path;
+use super::audio::{content_type_for_path, read_embedded_artwork};
 use super::store::LibraryStore;
 
-const MAX_CONCURRENT_STREAMS: usize = 16;
+const MAX_CONCURRENT_STREAMS: usize = 64;
 const MAX_HTTP_HEADERS: usize = 32;
 const MAX_HTTP_HEADER_BYTES: usize = 8192;
 
@@ -69,6 +69,10 @@ impl AudioStreamServer {
 
     pub fn url_for_track(&self, track_id: &str) -> String {
         format!("http://127.0.0.1:{}/{}/{}", self.port, self.token, track_id)
+    }
+
+    pub fn artwork_base_url(&self) -> String {
+        format!("http://127.0.0.1:{}/{}/artwork", self.port, self.token)
     }
 }
 
@@ -162,10 +166,41 @@ fn handle_connection(
     let Some(stripped) = path_only.strip_prefix('/') else {
         return write_status(&mut stream, "404 Not Found");
     };
-    let Some((token, track_id)) = stripped.split_once('/') else {
+    let Some((token, rest)) = stripped.split_once('/') else {
         return write_status(&mut stream, "404 Not Found");
     };
-    if token != expected_token || track_id.is_empty() || track_id.contains('/') {
+    if token != expected_token || rest.is_empty() {
+        return write_status(&mut stream, "404 Not Found");
+    }
+
+    if let Some(track_id) = rest.strip_prefix("artwork/") {
+        if track_id.is_empty() || track_id.contains('/') {
+            return write_status(&mut stream, "404 Not Found");
+        }
+        let Ok(file_path) = store.get_track_path(track_id) else {
+            return write_status(&mut stream, "404 Not Found");
+        };
+        let Some((bytes, mime)) = read_embedded_artwork(&file_path) else {
+            return write_status(&mut stream, "404 Not Found");
+        };
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\n\
+             Content-Type: {mime}\r\n\
+             Content-Length: {}\r\n\
+             Cache-Control: private, max-age=3600\r\n\
+             Access-Control-Allow-Origin: *\r\n\
+             Connection: close\r\n\r\n",
+            bytes.len()
+        )?;
+        if method == "GET" {
+            stream.write_all(&bytes)?;
+        }
+        return stream.flush();
+    }
+
+    let track_id = rest;
+    if track_id.contains('/') {
         return write_status(&mut stream, "404 Not Found");
     }
 

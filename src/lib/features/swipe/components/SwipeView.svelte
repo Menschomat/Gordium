@@ -9,6 +9,7 @@
   import {
     formatDuration,
     openExternalUrl,
+    trackArtworkUrl,
     type GenreView,
     type MusicBrainzCandidate,
     type ParsedMetadataSuggestion,
@@ -32,6 +33,7 @@
     snapshot: WorkspaceSnapshot;
     mode: SwipeMode;
     isBusy: boolean;
+    artworkBaseUrl?: string;
     onModeChange: (mode: SwipeMode) => void;
     onAssignTrack: (trackId: string, genreId: string) => Promise<boolean>;
     onDeferTrack: (trackId: string) => Promise<boolean>;
@@ -70,6 +72,7 @@
     snapshot,
     mode,
     isBusy,
+    artworkBaseUrl = '',
     onModeChange,
     onAssignTrack,
     onDeferTrack,
@@ -682,10 +685,11 @@
       class={`relative cursor-grab rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm active:cursor-grabbing motion-reduce:transform-none motion-reduce:transition-none dark:border-neutral-800 dark:bg-neutral-900 ${dragActive ? '' : 'transition-transform'}`}
     >
       <div class="flex items-start gap-4">
-        {#if currentTrack.artworkDataUrl}
+        {#if trackArtworkUrl(artworkBaseUrl, currentTrack)}
           <img
-            src={currentTrack.artworkDataUrl}
+            src={trackArtworkUrl(artworkBaseUrl, currentTrack)}
             alt="Album artwork"
+            decoding="async"
             class="h-16 w-16 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-800"
           />
         {/if}

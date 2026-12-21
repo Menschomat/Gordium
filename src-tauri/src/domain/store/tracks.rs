@@ -365,9 +365,6 @@ impl LibraryStore {
         if !sync.artist.trim().is_empty() {
             track.artist = Some(sync.artist.trim().to_owned());
         }
-        if let Some(ref data_url) = sync.artwork_data_url {
-            track.artwork_data_url = Some(data_url.clone());
-        }
 
         let already_linked = track
             .source_links
@@ -401,10 +398,17 @@ impl LibraryStore {
                 }
                 if let (Some(bytes), Some(mime)) =
                     (sync.artwork_bytes.as_deref(), sync.artwork_mime.as_deref())
-                    && let Err(err) = write_artwork_to_file(p, bytes, mime)
                 {
-                    inner.state = before;
-                    return Err(err);
+                    if let Err(err) = write_artwork_to_file(p, bytes, mime) {
+                        inner.state = before;
+                        return Err(err);
+                    }
+                    track.has_artwork = true;
+                    track.modified_ms = std::fs::metadata(p)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_millis() as u64);
                 }
             }
         }

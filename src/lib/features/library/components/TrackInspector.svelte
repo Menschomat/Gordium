@@ -11,6 +11,7 @@
     formatChannels,
     formatDuration,
     formatSampleRate,
+    trackArtworkUrl,
     type DuplicateGroupView,
     type GenreView,
     type PlaybackReportStatus,
@@ -25,6 +26,7 @@
     genreById: Map<string, GenreView>;
     isBusy: boolean;
     playerProfile: PlayerProfile | null;
+    artworkBaseUrl?: string;
     compatibility: TrackCompatibilityReport | null;
     duplicateGroup?: DuplicateGroupView | null | undefined;
     duplicatePeers?: ResolvedTrackView[] | undefined;
@@ -50,6 +52,7 @@
     genreById,
     isBusy,
     playerProfile,
+    artworkBaseUrl = '',
     compatibility,
     duplicateGroup = null,
     duplicatePeers = [],
@@ -159,10 +162,11 @@
     <div class="flex flex-col gap-4 p-3.5 text-xs">
       <!-- Full-width cover artwork -->
       <div class="flex flex-col gap-2.5">
-        {#if track.artworkDataUrl}
+        {#if trackArtworkUrl(artworkBaseUrl, track)}
           <img
-            src={track.artworkDataUrl}
+            src={trackArtworkUrl(artworkBaseUrl, track)}
             alt={`Cover art for ${trackDisplayTitle(track)}`}
+            decoding="async"
             class="aspect-square w-full rounded-lg object-cover ring-1 ring-neutral-200 dark:ring-neutral-700"
           />
         {:else}

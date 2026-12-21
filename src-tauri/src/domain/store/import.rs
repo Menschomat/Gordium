@@ -155,7 +155,7 @@ impl LibraryStore {
                     track.bitrate_kbps = file.info.bitrate_kbps;
                     track.bitrate_kind = file.info.bitrate_kind;
                     track.channels = file.info.channels;
-                    track.artwork_data_url = file.info.artwork_data_url;
+                    track.has_artwork = file.info.has_artwork;
                     track.availability = file.info.availability;
                     track.file_size = file.info.file_size;
                     track.modified_ms = file.info.modified_ms;
@@ -191,7 +191,8 @@ impl LibraryStore {
                     bitrate_kbps: file.info.bitrate_kbps,
                     bitrate_kind: file.info.bitrate_kind,
                     channels: file.info.channels,
-                    artwork_data_url: file.info.artwork_data_url,
+                    has_artwork: file.info.has_artwork,
+                    legacy_artwork_data_url: None,
                     original_genres: file.info.original_genres,
                     previous_original_genres: None,
                     source_tags_changed: false,
@@ -478,7 +479,7 @@ impl LibraryStore {
                     track.bitrate_kbps = info.bitrate_kbps;
                     track.bitrate_kind = info.bitrate_kind;
                     track.channels = info.channels;
-                    track.artwork_data_url = info.artwork_data_url;
+                    track.has_artwork = info.has_artwork;
                     track.availability = info.availability;
                     track.file_size = info.file_size;
                     track.modified_ms = info.modified_ms;
@@ -523,7 +524,8 @@ impl LibraryStore {
                 bitrate_kbps: info.bitrate_kbps,
                 bitrate_kind: info.bitrate_kind,
                 channels: info.channels,
-                artwork_data_url: info.artwork_data_url,
+                has_artwork: info.has_artwork,
+                legacy_artwork_data_url: None,
                 original_genres: info.original_genres,
                 previous_original_genres: None,
                 source_tags_changed: false,
@@ -580,7 +582,7 @@ impl LibraryStore {
             track.bitrate_kbps = info.bitrate_kbps;
             track.bitrate_kind = info.bitrate_kind;
             track.channels = info.channels;
-            track.artwork_data_url = info.artwork_data_url;
+            track.has_artwork = info.has_artwork;
             track.availability = info.availability;
             track.file_size = info.file_size;
             track.modified_ms = info.modified_ms;

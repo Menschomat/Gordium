@@ -3,7 +3,6 @@ use std::io::Read;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use base64::Engine;
 use lofty::config::{ParseOptions, ParsingMode, WriteOptions};
 use lofty::prelude::{Accessor, AudioFile, ItemKey, TagExt, TaggedFileExt};
 use lofty::probe::Probe;
@@ -267,7 +266,7 @@ pub struct ProbedTrackInfo {
     pub bitrate_kind: Option<String>,
     pub channels: Option<u16>,
     pub original_genres: Vec<String>,
-    pub artwork_data_url: Option<String>,
+    pub has_artwork: bool,
     pub availability: TrackAvailability,
     pub file_size: u64,
     pub modified_ms: Option<u64>,
@@ -386,15 +385,33 @@ fn collect_embedded_genres(tagged: &lofty::file::TaggedFile) -> Vec<String> {
     deduped
 }
 
-fn extract_artwork_data_url(tagged: &lofty::file::TaggedFile) -> Option<String> {
+fn has_embedded_artwork(tagged: &lofty::file::TaggedFile) -> bool {
+    let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) else {
+        return false;
+    };
+    tag.pictures()
+        .first()
+        .is_some_and(|pic| !pic.data().is_empty() && pic.data().len() <= MAX_ARTWORK_BYTES)
+}
+
+/// Reads the first embedded artwork picture directly from the audio file's tag header.
+pub fn read_embedded_artwork(path: &Path) -> Option<(Vec<u8>, String)> {
+    let tagged = Probe::open(path)
+        .ok()?
+        .options(relaxed_tag_parse_options(false))
+        .read()
+        .ok()?;
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
     let pic = tag.pictures().first()?;
     if pic.data().is_empty() || pic.data().len() > MAX_ARTWORK_BYTES {
         return None;
     }
-    let mime = pic.mime_type().map(|m| m.as_str()).unwrap_or("image/jpeg");
-    let encoded = base64::engine::general_purpose::STANDARD.encode(pic.data());
-    Some(format!("data:{mime};base64,{encoded}"))
+    let mime = pic
+        .mime_type()
+        .map(|m| m.as_str())
+        .unwrap_or("image/jpeg")
+        .to_owned();
+    Some((pic.data().to_vec(), mime))
 }
 
 enum ContainerIntegrity {
@@ -564,7 +581,7 @@ pub fn read_track_metadata(path: &Path) -> ProbedTrackInfo {
     let mut artist = None;
     let mut duration_secs = None;
     let mut original_genres = Vec::new();
-    let mut artwork_data_url = None;
+    let mut has_artwork = false;
     let mut tag_sample_rate_hz = None;
     let mut tag_bit_depth = None;
     let mut tag_bitrate_kbps = None;
@@ -578,7 +595,7 @@ pub fn read_track_metadata(path: &Path) -> ProbedTrackInfo {
                 artist = non_empty_trimmed(primary.artist().map(|s| s.into_owned()));
             }
             original_genres = collect_embedded_genres(&tagged);
-            artwork_data_url = extract_artwork_data_url(&tagged);
+            has_artwork = has_embedded_artwork(&tagged);
             let props = tagged.properties();
             let dur = props.duration();
             if !dur.is_zero() {
@@ -678,7 +695,7 @@ pub fn read_track_metadata(path: &Path) -> ProbedTrackInfo {
         bitrate_kind,
         channels,
         original_genres,
-        artwork_data_url,
+        has_artwork,
         availability,
         file_size,
         modified_ms,

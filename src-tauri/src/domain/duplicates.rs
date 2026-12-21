@@ -184,11 +184,7 @@ fn compare_track_quality_desc(a: &TrackRecord, b: &TrackRecord) -> std::cmp::Ord
                 .is_some()
                 .cmp(&a.approved_genre_id.is_some())
         })
-        .then_with(|| {
-            b.artwork_data_url
-                .is_some()
-                .cmp(&a.artwork_data_url.is_some())
-        })
+        .then_with(|| b.has_artwork.cmp(&a.has_artwork))
         .then_with(|| a.canonical_path.len().cmp(&b.canonical_path.len()))
         .then_with(|| a.canonical_path.cmp(&b.canonical_path))
 }
@@ -367,7 +363,8 @@ mod tests {
             bitrate_kbps,
             bitrate_kind: None,
             channels: Some(2),
-            artwork_data_url: None,
+            has_artwork: false,
+            legacy_artwork_data_url: None,
             original_genres: Vec::new(),
             previous_original_genres: None,
             source_tags_changed: false,

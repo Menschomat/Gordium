@@ -92,6 +92,7 @@
     onCancelBatchLookup: () => Promise<void>;
     onApplyBatchMatches: (entries: BatchApplyCandidate[]) => Promise<boolean>;
     activePlayerProfile: PlayerProfile | null;
+    artworkBaseUrl?: string;
     compatibilityReports: TrackCompatibilityReport[];
     onRecordPlaybackReport: (
       trackId: string,
@@ -157,6 +158,7 @@
     onCancelBatchLookup,
     onApplyBatchMatches,
     activePlayerProfile,
+    artworkBaseUrl = '',
     compatibilityReports,
     onRecordPlaybackReport,
   }: Props = $props();
@@ -1297,6 +1299,7 @@
           {genreById}
           {compatibilityByTrackId}
           {activePlayerProfile}
+          {artworkBaseUrl}
           {selectedIds}
           {allVisibleSelected}
           {activeTrackId}
@@ -1329,6 +1332,7 @@
             compatibility={activeTrack
               ? (compatibilityByTrackId.get(activeTrack.id) ?? null)
               : null}
+            {artworkBaseUrl}
             duplicateGroup={activeDuplicateGroup}
             duplicatePeers={activeDuplicatePeers}
             onSelectTrack={(id) => (activeTrackId = id)}

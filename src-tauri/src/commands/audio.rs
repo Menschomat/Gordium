@@ -28,3 +28,8 @@ pub fn get_audio_stream_url(
     let _ = store.get_track_path(&track_id)?;
     Ok(server.url_for_track(&track_id))
 }
+
+#[tauri::command]
+pub fn get_artwork_base_url(server: State<'_, AudioStreamServer>) -> String {
+    server.artwork_base_url()
+}

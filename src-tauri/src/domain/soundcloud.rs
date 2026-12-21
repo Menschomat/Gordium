@@ -2,7 +2,6 @@ use std::io::Read;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use base64::Engine;
 use serde::Deserialize;
 
 const USER_AGENT: &str = "Gordium/0.1.0 (desktop DJ library tool)";
@@ -49,7 +48,6 @@ pub struct SoundCloudTrackSync {
     pub artist: String,
     pub artwork_bytes: Option<Vec<u8>>,
     pub artwork_mime: Option<String>,
-    pub artwork_data_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -150,7 +148,7 @@ pub fn parse_oembed_title_artist(oembed_title: &str, author_name: &str) -> (Stri
     (author.to_owned(), cleaned.to_owned())
 }
 
-fn fetch_artwork(thumbnail_url: &str) -> Option<(Vec<u8>, String, String)> {
+fn fetch_artwork(thumbnail_url: &str) -> Option<(Vec<u8>, String)> {
     if !validate_sndcdn_artwork_url(thumbnail_url) {
         return None;
     }
@@ -170,9 +168,7 @@ fn fetch_artwork(thumbnail_url: &str) -> Option<(Vec<u8>, String, String)> {
         return None;
     }
     let mime = detect_image_mime(&bytes)?;
-    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    let data_url = format!("data:{mime};base64,{encoded}");
-    Some((bytes, mime.to_owned(), data_url))
+    Some((bytes, mime.to_owned()))
 }
 
 pub fn fetch_soundcloud_oembed(raw_url: &str) -> Result<SoundCloudTrackSync, String> {
@@ -201,12 +197,12 @@ pub fn fetch_soundcloud_oembed(raw_url: &str) -> Result<SoundCloudTrackSync, Str
         return Err("SoundCloud returned an empty track title.".to_owned());
     }
 
-    let (artwork_bytes, artwork_mime, artwork_data_url) = parsed
+    let (artwork_bytes, artwork_mime) = parsed
         .thumbnail_url
         .as_deref()
         .and_then(fetch_artwork)
-        .map(|(b, m, d)| (Some(b), Some(m), Some(d)))
-        .unwrap_or((None, None, None));
+        .map(|(b, m)| (Some(b), Some(m)))
+        .unwrap_or((None, None));
 
     Ok(SoundCloudTrackSync {
         canonical_url,
@@ -214,7 +210,6 @@ pub fn fetch_soundcloud_oembed(raw_url: &str) -> Result<SoundCloudTrackSync, Str
         artist,
         artwork_bytes,
         artwork_mime,
-        artwork_data_url,
     })
 }
 

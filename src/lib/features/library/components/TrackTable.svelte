@@ -7,6 +7,7 @@
     formatBytes,
     formatDuration,
     formatSampleRate,
+    trackArtworkUrl,
     type GenreView,
     type PlayerProfile,
     type ResolvedTrackView,
@@ -34,6 +35,7 @@
     genreById: Map<string, GenreView>;
     compatibilityByTrackId: Map<string, TrackCompatibilityReport>;
     activePlayerProfile: PlayerProfile | null;
+    artworkBaseUrl?: string;
     selectedIds: Set<string>;
     allVisibleSelected: boolean;
     activeTrackId: string | null;
@@ -59,6 +61,7 @@
     genreById,
     compatibilityByTrackId,
     activePlayerProfile,
+    artworkBaseUrl = '',
     selectedIds,
     allVisibleSelected,
     activeTrackId,
@@ -233,8 +236,14 @@
             />
           </td>
           <td class="w-9 p-0">
-            {#if track.artworkDataUrl}
-              <img src={track.artworkDataUrl} alt="" class="block h-9 w-9 object-cover" />
+            {#if trackArtworkUrl(artworkBaseUrl, track)}
+              <img
+                src={trackArtworkUrl(artworkBaseUrl, track)}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                class="block h-9 w-9 object-cover"
+              />
             {:else}
               <div
                 aria-hidden="true"

@@ -46,6 +46,19 @@ impl LibraryStore {
             let mut loaded: LibraryState = serde_json::from_str(&content)
                 .map_err(|e| format!("Failed to parse library state: {e}"))?;
             loaded.schema_version = SCHEMA_VERSION;
+            let mut migrated_legacy_artwork = false;
+            for track in &mut loaded.tracks {
+                if let Some(legacy) = track.legacy_artwork_data_url.take()
+                    && !legacy.is_empty()
+                {
+                    track.has_artwork = true;
+                    migrated_legacy_artwork = true;
+                }
+            }
+            if migrated_legacy_artwork {
+                // Immediately shrink legacy JSON state on disk after dropping inline base64 covers.
+                let _ = Self::persist_state(&state_path, &loaded);
+            }
             loaded
         } else {
             LibraryState::default()

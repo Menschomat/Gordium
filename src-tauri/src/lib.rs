@@ -61,6 +61,7 @@ pub fn run() {
             commands::swipe::set_pinned_genres,
             commands::audio::get_track_waveform,
             commands::audio::get_audio_stream_url,
+            commands::audio::get_artwork_base_url,
             commands::convert::preview_convert_tracks,
             commands::convert::convert_tracks_in_place,
             commands::convert::cancel_conversion,

@@ -17,6 +17,7 @@
     deleteRule,
     evaluatePlayerCompatibility,
     formatError,
+    getArtworkBaseUrl,
     getPlayerProfiles,
     getWorkspaceSnapshot,
     importFolder,
@@ -105,6 +106,7 @@
   let librarySearch = $state('');
   let swipeMode = $state<SwipeMode>('fresh');
   let playerProfiles = $state<PlayerProfile[]>([]);
+  let artworkBaseUrl = $state('');
   let selectedPlayerId = $state(
     (typeof localStorage !== 'undefined' && localStorage.getItem('gordium.playerProfile')) ||
       'xdj-700',
@@ -222,12 +224,14 @@
       unlistenProgress = unlisten;
     });
     try {
-      const [loadedSnap, loadedProfiles] = await Promise.all([
+      const [loadedSnap, loadedProfiles, loadedArtworkBase] = await Promise.all([
         getWorkspaceSnapshot(),
         getPlayerProfiles(),
+        getArtworkBaseUrl().catch(() => ''),
       ]);
       snapshot = loadedSnap;
       playerProfiles = loadedProfiles;
+      artworkBaseUrl = loadedArtworkBase;
       if (loadedProfiles.length > 0 && !loadedProfiles.some((p) => p.id === selectedPlayerId)) {
         selectedPlayerId = loadedProfiles[0]?.id ?? '';
       }
@@ -786,6 +790,7 @@
         onCancelBatchLookup={handleCancelBatchLookup}
         onApplyBatchMatches={handleApplyBatchMatches}
         activePlayerProfile={playerProfiles.find((p) => p.id === selectedPlayerId) ?? null}
+        {artworkBaseUrl}
         {compatibilityReports}
         onRecordPlaybackReport={handleRecordPlaybackReport}
       />
@@ -822,6 +827,7 @@
         {snapshot}
         mode={swipeMode}
         {isBusy}
+        {artworkBaseUrl}
         onModeChange={(next) => (swipeMode = next)}
         onAssignTrack={handleAssignTrack}
         onDeferTrack={handleDeferTrack}

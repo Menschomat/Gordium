@@ -102,7 +102,11 @@ pub struct TrackRecord {
     pub bitrate_kind: Option<String>,
     #[serde(default)]
     pub channels: Option<u16>,
-    pub artwork_data_url: Option<String>,
+    #[serde(default)]
+    pub has_artwork: bool,
+    /// Temporary read-only field for migrating legacy inline base64 covers out of JSON state.
+    #[serde(default, rename = "artworkDataUrl", skip_serializing)]
+    pub legacy_artwork_data_url: Option<String>,
     pub original_genres: Vec<String>,
     pub previous_original_genres: Option<Vec<String>>,
     pub source_tags_changed: bool,
@@ -257,7 +261,9 @@ pub struct ResolvedTrackView {
     pub bitrate_kbps: Option<u32>,
     pub bitrate_kind: Option<String>,
     pub channels: Option<u16>,
-    pub artwork_data_url: Option<String>,
+    pub has_artwork: bool,
+    #[serde(default)]
+    pub modified_ms: Option<u64>,
     pub original_genres: Vec<String>,
     pub previous_original_genres: Option<Vec<String>>,
     pub source_tags_changed: bool,
