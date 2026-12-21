@@ -53,6 +53,7 @@
     type ParsedMetadataSuggestion,
     type PlaybackReportStatus,
     type PlayerProfile,
+    type RekordboxSettings,
     type ResolutionRequest,
     type RuleKind,
     type SourceLinkKind,
@@ -68,6 +69,17 @@
   import LibraryView from '$lib/features/library/components/LibraryView.svelte';
   import GenreManagerView from '$lib/features/genres/components/GenreManagerView.svelte';
   import SwipeView from '$lib/features/swipe/components/SwipeView.svelte';
+  import RekordboxView from '$lib/features/rekordbox/components/RekordboxView.svelte';
+  import {
+    applyRekordboxPull,
+    exportRekordboxXml,
+    scanRekordboxDiff,
+    updateRekordboxSettings,
+    type RekordboxExportReport,
+    type RekordboxPullEntry,
+    type RekordboxPullReport,
+    type RekordboxScanReport,
+  } from '$lib/features/rekordbox/api/rekordbox';
   import SettingsModal from '$lib/features/workspace/components/SettingsModal.svelte';
   import ToastStack, { type ToastItem } from '$lib/ui/ToastStack.svelte';
 
@@ -245,6 +257,51 @@
     snapshot = next;
     showStatus('Synced info & cover from SoundCloud.');
     return true;
+  }
+
+  async function handleUpdateRekordboxSettings(settings: RekordboxSettings) {
+    const next = await runAction(() => updateRekordboxSettings(settings));
+    if (!next) return;
+    snapshot = next;
+    if (!next.rekordbox.enabled && activeTab === 'rekordbox') {
+      activeTab = 'library';
+    }
+    showStatus(
+      next.rekordbox.enabled
+        ? 'Saved Rekordbox connector settings.'
+        : 'Rekordbox connector disabled.',
+    );
+  }
+
+  function handleScanRekordbox(): Promise<RekordboxScanReport | null> {
+    return runAction(() => scanRekordboxDiff());
+  }
+
+  async function handleApplyRekordboxPull(
+    entries: RekordboxPullEntry[],
+  ): Promise<RekordboxPullReport | null> {
+    const res = await runAction(() => applyRekordboxPull(entries));
+    if (!res) return null;
+    const [report, next] = res;
+    snapshot = next;
+    const lockedNote =
+      report.skippedLockedCount > 0 ? `, ${report.skippedLockedCount} locked WAV skipped` : '';
+    const failedNote = report.failed.length > 0 ? `, ${report.failed.length} failed` : '';
+    showStatus(
+      `Pulled Rekordbox tags to ${report.updatedCount} file(s)${lockedNote}${failedNote}.`,
+    );
+    return report;
+  }
+
+  async function handleExportRekordbox(
+    outputPath: string | null,
+  ): Promise<RekordboxExportReport | null> {
+    const report = await runAction(() => exportRekordboxXml(outputPath));
+    if (!report) return null;
+    showStatus(
+      `Exported ${report.exportedTracks} track(s) to Rekordbox XML (${report.preservedCuesTracks} with cues).`,
+    );
+    return report;
   }
 
   async function handleUndo() {
@@ -616,6 +673,21 @@
             </span>
           {/if}
         </button>
+
+        {#if snapshot.rekordbox.enabled}
+          <button
+            type="button"
+            onclick={() => (activeTab = 'rekordbox')}
+            aria-current={activeTab === 'rekordbox' ? 'page' : undefined}
+            class={`rounded-lg px-3 py-1.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none ${
+              activeTab === 'rekordbox'
+                ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950'
+                : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100'
+            }`}
+          >
+            Rekordbox
+          </button>
+        {/if}
       </nav>
     </div>
 
@@ -704,6 +776,15 @@
         onInspectGenreInLibrary={handleInspectGenre}
         onGoToSwipe={() => handleGoToSwipe('fresh')}
       />
+    {:else if activeTab === 'rekordbox' && snapshot.rekordbox.enabled}
+      <RekordboxView
+        settings={snapshot.rekordbox}
+        {isBusy}
+        onScan={handleScanRekordbox}
+        onApplyPull={handleApplyRekordboxPull}
+        onExportXml={handleExportRekordbox}
+        onOpenSettings={() => (showSettings = true)}
+      />
     {:else}
       <SwipeView
         {snapshot}
@@ -733,7 +814,10 @@
   <SettingsModal
     {playerProfiles}
     {selectedPlayerId}
+    rekordboxSettings={snapshot.rekordbox}
+    {isBusy}
     onSelectPlayer={(pid) => void handleSelectPlayer(pid)}
+    onUpdateRekordbox={handleUpdateRekordboxSettings}
     onClose={() => (showSettings = false)}
   />
 {/if}

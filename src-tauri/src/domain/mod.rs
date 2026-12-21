@@ -5,6 +5,7 @@ pub mod metadata;
 pub mod model;
 pub mod musicbrainz;
 pub mod players;
+pub mod rekordbox;
 pub mod resolution;
 pub mod soundcloud;
 pub mod store;

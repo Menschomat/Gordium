@@ -1,6 +1,7 @@
 mod genres;
 mod import;
 mod persistence;
+mod rekordbox;
 mod tracks;
 
 use std::collections::{HashMap, HashSet};
@@ -84,6 +85,7 @@ impl LibraryStore {
             review_groups,
             duplicate_groups: inner.duplicate_groups.clone(),
             pinned_genre_ids: inner.state.pinned_genre_ids.clone(),
+            rekordbox: inner.state.rekordbox.clone(),
             counts,
             undo_label: inner.undo_stack.last().map(|u| u.label.clone()),
             undo_count: inner.undo_stack.len(),

@@ -1,0 +1,85 @@
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import RekordboxView from './RekordboxView.svelte';
+
+describe('RekordboxView', () => {
+  it('shows setup prompt when XML path is not configured', async () => {
+    const user = userEvent.setup();
+    const onOpenSettings = vi.fn();
+
+    render(RekordboxView, {
+      settings: { enabled: true, xmlPath: null, exportXmlPath: null },
+      isBusy: false,
+      onScan: vi.fn().mockResolvedValue(null),
+      onApplyPull: vi.fn().mockResolvedValue(null),
+      onExportXml: vi.fn().mockResolvedValue(null),
+      onOpenSettings,
+    });
+
+    expect(screen.getByText('Configure Rekordbox XML')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open Settings' }));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('scans XML diffs, pulls selected unlocked tracks, and exports XML', async () => {
+    const user = userEvent.setup();
+    const onScan = vi.fn().mockResolvedValue({
+      xmlPath: '/music/rekordbox.xml',
+      rekordboxTrackCount: 2,
+      matchedCount: 2,
+      inSyncCount: 0,
+      rekordboxOnlyCount: 0,
+      gordiumOnlyCount: 0,
+      diffTracks: [
+        {
+          trackId: 't-1',
+          filename: 'track.aiff',
+          format: 'AIFF',
+          id3Locked: false,
+          canonicalPath: '/music/track.aiff',
+          diffs: [{ field: 'genre', gordiumValue: 'Techno', rekordboxValue: 'Hard Techno' }],
+        },
+        {
+          trackId: 't-wav',
+          filename: 'locked.wav',
+          format: 'WAV',
+          id3Locked: true,
+          canonicalPath: '/music/locked.wav',
+          diffs: [{ field: 'artist', gordiumValue: null, rekordboxValue: 'DJ Test' }],
+        },
+      ],
+    });
+    const onApplyPull = vi
+      .fn()
+      .mockResolvedValue({ updatedCount: 1, skippedLockedCount: 0, failed: [] });
+    const onExportXml = vi.fn().mockResolvedValue({
+      outputPath: '/music/gordium-rekordbox.xml',
+      exportedTracks: 2,
+      preservedCuesTracks: 1,
+    });
+
+    render(RekordboxView, {
+      settings: { enabled: true, xmlPath: '/music/rekordbox.xml', exportXmlPath: null },
+      isBusy: false,
+      onScan,
+      onApplyPull,
+      onExportXml,
+      onOpenSettings: vi.fn(),
+    });
+
+    expect(await screen.findByText('track.aiff')).toBeInTheDocument();
+    expect(screen.getByLabelText('Select locked.wav')).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
+    await user.click(screen.getByRole('button', { name: 'Write selected to files (1)' }));
+    expect(onApplyPull).toHaveBeenCalledWith([{ trackId: 't-1', fields: ['genre'] }]);
+
+    await user.click(screen.getByRole('button', { name: 'Push to Rekordbox' }));
+    await user.click(screen.getByRole('button', { name: 'Export Rekordbox XML' }));
+    expect(onExportXml).toHaveBeenCalledWith(null);
+    expect(
+      await screen.findByText(/Exported 2 tracks \(1 with preserved cues\)/i),
+    ).toBeInTheDocument();
+  });
+});

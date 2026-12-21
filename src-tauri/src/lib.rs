@@ -77,6 +77,10 @@ pub fn run() {
             commands::players::get_player_profiles,
             commands::players::evaluate_player_compatibility,
             commands::players::record_playback_report,
+            commands::rekordbox::update_rekordbox_settings,
+            commands::rekordbox::scan_rekordbox_diff,
+            commands::rekordbox::apply_rekordbox_pull,
+            commands::rekordbox::export_rekordbox_xml,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

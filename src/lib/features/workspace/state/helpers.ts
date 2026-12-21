@@ -5,7 +5,7 @@ import type {
   WorkspaceSnapshot,
 } from '../api/workspace';
 
-export type AppTab = 'library' | 'genres' | 'swipe';
+export type AppTab = 'library' | 'genres' | 'swipe' | 'rekordbox';
 export type SwipeMode = 'fresh' | 'later';
 
 export interface ResolutionDisplay {
@@ -28,6 +28,7 @@ export function emptySnapshot(): WorkspaceSnapshot {
     reviewGroups: [],
     duplicateGroups: [],
     pinnedGenreIds: [],
+    rekordbox: { enabled: false, xmlPath: null, exportXmlPath: null },
     counts: {
       total: 0,
       assigned: 0,

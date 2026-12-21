@@ -139,6 +139,17 @@ pub struct GenreRule {
     pub kind: RuleKind,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RekordboxSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub xml_path: Option<String>,
+    #[serde(default)]
+    pub export_xml_path: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryState {
@@ -148,6 +159,8 @@ pub struct LibraryState {
     pub genres: Vec<GenreNode>,
     pub rules: Vec<GenreRule>,
     pub pinned_genre_ids: Vec<String>,
+    #[serde(default)]
+    pub rekordbox: RekordboxSettings,
 }
 
 impl Default for LibraryState {
@@ -159,6 +172,7 @@ impl Default for LibraryState {
             genres: Vec::new(),
             rules: Vec::new(),
             pinned_genre_ids: Vec::new(),
+            rekordbox: RekordboxSettings::default(),
         }
     }
 }
@@ -326,6 +340,7 @@ pub struct WorkspaceSnapshot {
     pub review_groups: Vec<ReviewGroupView>,
     pub duplicate_groups: Vec<DuplicateGroupView>,
     pub pinned_genre_ids: Vec<String>,
+    pub rekordbox: RekordboxSettings,
     pub counts: WorkspaceCounts,
     pub undo_label: Option<String>,
     pub undo_count: usize,

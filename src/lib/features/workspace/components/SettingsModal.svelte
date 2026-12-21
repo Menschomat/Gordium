@@ -1,21 +1,74 @@
 <script lang="ts">
   import Modal from '$lib/ui/Modal.svelte';
-  import type { PlayerProfile } from '$lib/features/workspace/api/workspace';
+  import {
+    pickXmlFileDialog,
+    saveXmlFileDialog,
+    type PlayerProfile,
+    type RekordboxSettings,
+  } from '$lib/features/workspace/api/workspace';
 
   interface Props {
     playerProfiles: PlayerProfile[];
     selectedPlayerId: string;
+    rekordboxSettings: RekordboxSettings;
+    isBusy: boolean;
     onSelectPlayer: (playerId: string) => void;
+    onUpdateRekordbox: (settings: RekordboxSettings) => Promise<void>;
     onClose: () => void;
   }
 
-  let { playerProfiles, selectedPlayerId, onSelectPlayer, onClose }: Props = $props();
+  let {
+    playerProfiles,
+    selectedPlayerId,
+    rekordboxSettings,
+    isBusy,
+    onSelectPlayer,
+    onUpdateRekordbox,
+    onClose,
+  }: Props = $props();
+
+  let rbEnabled = $state(false);
+  let rbXmlPath = $state('');
+  let rbExportPath = $state('');
+  let rbInitialized = false;
+
+  $effect(() => {
+    if (!rbInitialized) {
+      rbEnabled = rekordboxSettings.enabled;
+      rbXmlPath = rekordboxSettings.xmlPath ?? '';
+      rbExportPath = rekordboxSettings.exportXmlPath ?? '';
+      rbInitialized = true;
+    }
+  });
 
   const activeProfile = $derived(playerProfiles.find((p) => p.id === selectedPlayerId) ?? null);
+
+  async function saveRekordbox(nextEnabled = rbEnabled) {
+    rbEnabled = nextEnabled;
+    await onUpdateRekordbox({
+      enabled: nextEnabled,
+      xmlPath: rbXmlPath.trim() || null,
+      exportXmlPath: rbExportPath.trim() || null,
+    });
+  }
+
+  async function handleBrowseXml() {
+    const path = await pickXmlFileDialog();
+    if (!path) return;
+    rbXmlPath = path;
+    await saveRekordbox(rbEnabled);
+  }
+
+  async function handleBrowseExportXml() {
+    const path = await saveXmlFileDialog();
+    if (!path) return;
+    rbExportPath = path;
+    await saveRekordbox(rbEnabled);
+  }
 </script>
 
-<Modal title="Settings" titleId="settings-modal-title" maxWidth="max-w-md" {onClose}>
-  <div class="space-y-4 text-xs">
+<Modal title="Settings" titleId="settings-modal-title" maxWidth="max-w-lg" {onClose}>
+  <div class="space-y-5 text-xs">
     <div class="space-y-1.5">
       <label
         for="settings-player-profile"
@@ -43,6 +96,112 @@
         <p class="text-2xs text-neutral-500 dark:text-neutral-400">
           Source: {activeProfile.sourceTitle} (checked {activeProfile.checkedDate})
         </p>
+      {/if}
+    </div>
+
+    <div class="space-y-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <p
+            class="text-2xs font-semibold tracking-wide text-neutral-500 uppercase dark:text-neutral-400"
+          >
+            Connectors / Plugins
+          </p>
+          <p class="mt-0.5 text-sm font-medium text-neutral-900 dark:text-neutral-100">
+            Rekordbox XML Connector
+          </p>
+          <p class="text-2xs text-neutral-500 dark:text-neutral-400">
+            Shows a dedicated Rekordbox tab for syncing edits via XML without touching master.db.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={rbEnabled}
+          aria-label="Enable Rekordbox XML Connector"
+          disabled={isBusy}
+          onclick={() => void saveRekordbox(!rbEnabled)}
+          class={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:opacity-50 ${
+            rbEnabled
+              ? 'border-amber-600 bg-amber-600'
+              : 'border-neutral-300 bg-neutral-200 dark:border-neutral-700 dark:bg-neutral-800'
+          }`}
+        >
+          <span
+            class={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+              rbEnabled ? 'translate-x-6' : 'translate-x-1'
+            }`}
+          ></span>
+        </button>
+      </div>
+
+      {#if rbEnabled}
+        <div
+          class="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50/70 p-3 dark:border-neutral-800 dark:bg-neutral-950/40"
+        >
+          <div class="space-y-1">
+            <label
+              for="settings-rb-xml-path"
+              class="block text-2xs font-medium text-neutral-700 dark:text-neutral-300"
+            >
+              Rekordbox XML library file
+            </label>
+            <div class="flex items-center gap-2">
+              <input
+                id="settings-rb-xml-path"
+                type="text"
+                bind:value={rbXmlPath}
+                placeholder="/path/to/rekordbox.xml"
+                class="min-w-0 flex-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 font-mono text-2xs dark:border-neutral-700 dark:bg-neutral-900"
+              />
+              <button
+                type="button"
+                disabled={isBusy}
+                onclick={() => void handleBrowseXml()}
+                class="shrink-0 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:bg-neutral-800"
+              >
+                Browse
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <label
+              for="settings-rb-export-path"
+              class="block text-2xs font-medium text-neutral-700 dark:text-neutral-300"
+            >
+              Export XML path (optional)
+            </label>
+            <div class="flex items-center gap-2">
+              <input
+                id="settings-rb-export-path"
+                type="text"
+                bind:value={rbExportPath}
+                placeholder="Defaults to gordium-rekordbox.xml next to source XML"
+                class="min-w-0 flex-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 font-mono text-2xs dark:border-neutral-700 dark:bg-neutral-900"
+              />
+              <button
+                type="button"
+                disabled={isBusy}
+                onclick={() => void handleBrowseExportXml()}
+                class="shrink-0 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:bg-neutral-800"
+              >
+                Browse
+              </button>
+            </div>
+          </div>
+
+          <div class="flex justify-end">
+            <button
+              type="button"
+              disabled={isBusy}
+              onclick={() => void saveRekordbox(rbEnabled)}
+              class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-50 dark:text-amber-200"
+            >
+              Save paths
+            </button>
+          </div>
+        </div>
       {/if}
     </div>
   </div>

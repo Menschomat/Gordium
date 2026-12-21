@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
+import { open, save } from '@tauri-apps/plugin-dialog';
 
 export interface ImportRoot {
   id: string;
@@ -210,6 +210,12 @@ export interface WorkspaceCounts {
   duplicates: number;
 }
 
+export interface RekordboxSettings {
+  enabled: boolean;
+  xmlPath: string | null;
+  exportXmlPath: string | null;
+}
+
 export interface WorkspaceSnapshot {
   roots: ImportRoot[];
   tracks: ResolvedTrackView[];
@@ -218,6 +224,7 @@ export interface WorkspaceSnapshot {
   reviewGroups: ReviewGroupView[];
   duplicateGroups: DuplicateGroupView[];
   pinnedGenreIds: string[];
+  rekordbox: RekordboxSettings;
   counts: WorkspaceCounts;
   undoLabel: string | null;
   undoCount: number;
@@ -302,6 +309,25 @@ export async function pickFolderDialog(): Promise<string | null> {
     directory: true,
     multiple: false,
     title: 'Select music folder to import (read-only)',
+  });
+  return typeof selected === 'string' ? selected : null;
+}
+
+export async function pickXmlFileDialog(): Promise<string | null> {
+  const selected = await open({
+    directory: false,
+    multiple: false,
+    title: 'Select Rekordbox XML export file',
+    filters: [{ name: 'Rekordbox XML', extensions: ['xml'] }],
+  });
+  return typeof selected === 'string' ? selected : null;
+}
+
+export async function saveXmlFileDialog(): Promise<string | null> {
+  const selected = await save({
+    title: 'Choose export path for gordium-rekordbox.xml',
+    defaultPath: 'gordium-rekordbox.xml',
+    filters: [{ name: 'Rekordbox XML', extensions: ['xml'] }],
   });
   return typeof selected === 'string' ? selected : null;
 }
