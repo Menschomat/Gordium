@@ -22,6 +22,7 @@ use super::audio::{
 };
 use super::model::{TrackAvailability, TrackRecord};
 use super::players;
+use super::progress::ProgressReporter;
 
 const DURATION_TOLERANCE_SECS: f64 = 0.5;
 
@@ -857,6 +858,7 @@ fn copy_metadata_to_aiff(
     Ok(genres)
 }
 
+#[cfg(test)]
 pub fn execute_in_place_conversion(
     track_ids: &[String],
     target_format: ConversionTargetFormat,
@@ -864,8 +866,28 @@ pub fn execute_in_place_conversion(
     tracks: &[TrackRecord],
     cancel_flag: &AtomicBool,
 ) -> (ConversionReport, Vec<ConvertedTrackUpdate>) {
+    execute_in_place_conversion_with_progress(
+        track_ids,
+        target_format,
+        for_player_id,
+        tracks,
+        cancel_flag,
+        &ProgressReporter::noop(),
+    )
+}
+
+pub fn execute_in_place_conversion_with_progress(
+    track_ids: &[String],
+    target_format: ConversionTargetFormat,
+    for_player_id: Option<&str>,
+    tracks: &[TrackRecord],
+    cancel_flag: &AtomicBool,
+    progress: &ProgressReporter,
+) -> (ConversionReport, Vec<ConvertedTrackUpdate>) {
     cancel_flag.store(false, Ordering::Relaxed);
     let preview = build_conversion_preview(track_ids, target_format, for_player_id, tracks);
+    let total = preview.items.len();
+    progress.start(Some(total), Some("Preparing conversion…".to_owned()));
     let track_by_id: std::collections::HashMap<&str, &TrackRecord> =
         tracks.iter().map(|t| (t.id.as_str(), t)).collect();
 
@@ -877,7 +899,8 @@ pub fn execute_in_place_conversion(
     let mut skipped_count = 0usize;
     let mut was_canceled = false;
 
-    for item in preview.items {
+    for (idx, item) in preview.items.into_iter().enumerate() {
+        progress.advance(idx, Some(total), Some(item.source_filename.clone()));
         if cancel_flag.load(Ordering::Relaxed) {
             was_canceled = true;
             canceled_count += 1;
@@ -1105,6 +1128,8 @@ pub fn execute_in_place_conversion(
         }
     }
 
+    progress.advance(total, Some(total), None);
+    progress.finish();
     let report = ConversionReport {
         verified_count,
         failed_count,

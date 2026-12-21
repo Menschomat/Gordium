@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
-use tauri::State;
+use tauri::{AppHandle, State};
 
+use super::progress::tauri_progress_reporter;
 use crate::domain::model::{
     ImpactPreview, ImportSummary, RescanSummary, UndoResult, WorkspaceSnapshot,
 };
@@ -16,11 +17,13 @@ pub fn get_workspace_snapshot(
 
 #[tauri::command]
 pub async fn import_folder(
+    app: AppHandle,
     path: String,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<(ImportSummary, WorkspaceSnapshot), String> {
     let store = Arc::clone(store.inner());
-    tauri::async_runtime::spawn_blocking(move || store.import_root(&path))
+    let progress = tauri_progress_reporter(app, "import", "Importing folder", false);
+    tauri::async_runtime::spawn_blocking(move || store.import_root_with_progress(&path, &progress))
         .await
         .map_err(|e| format!("Import task failed: {e}"))?
 }
@@ -46,10 +49,12 @@ pub async fn remove_root(
 
 #[tauri::command]
 pub async fn rescan_library(
+    app: AppHandle,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<(RescanSummary, WorkspaceSnapshot), String> {
     let store = Arc::clone(store.inner());
-    tauri::async_runtime::spawn_blocking(move || store.rescan_all())
+    let progress = tauri_progress_reporter(app, "rescan", "Rescanning library", false);
+    tauri::async_runtime::spawn_blocking(move || store.rescan_all_with_progress(&progress))
         .await
         .map_err(|e| format!("Rescan task failed: {e}"))?
 }

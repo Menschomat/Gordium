@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::metadata::suggest_metadata_from_filename;
 use super::model::TrackRecord;
+use super::progress::ProgressReporter;
 
 const USER_AGENT: &str = "Gordium/0.1.0 (desktop DJ library tool)";
 const MIN_REQUEST_INTERVAL: Duration = Duration::from_millis(1100);
@@ -434,12 +435,17 @@ pub fn lookup_musicbrainz(
     )
 }
 
-pub fn lookup_musicbrainz_batch(
+pub fn lookup_musicbrainz_batch_with_progress(
     tracks: &[TrackRecord],
     cancel_flag: &AtomicBool,
+    progress: &ProgressReporter,
 ) -> BatchLookupReport {
     cancel_flag.store(false, Ordering::Relaxed);
     let total_requested = tracks.len();
+    progress.start(
+        Some(total_requested),
+        Some("Starting MusicBrainz lookup…".to_owned()),
+    );
     let mut items = Vec::with_capacity(total_requested);
     let mut processed = 0usize;
     let mut high_count = 0usize;
@@ -449,7 +455,8 @@ pub fn lookup_musicbrainz_batch(
     let mut error_count = 0usize;
     let mut was_canceled = false;
 
-    for track in tracks {
+    for (idx, track) in tracks.iter().enumerate() {
+        progress.advance(idx, Some(total_requested), Some(track.filename.clone()));
         if cancel_flag.load(Ordering::Relaxed) {
             was_canceled = true;
             items.push(BatchLookupItem {
@@ -511,6 +518,8 @@ pub fn lookup_musicbrainz_batch(
         }
     }
 
+    progress.advance(total_requested, Some(total_requested), None);
+    progress.finish();
     BatchLookupReport {
         total_requested,
         processed,

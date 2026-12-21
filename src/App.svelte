@@ -82,6 +82,8 @@
   } from '$lib/features/rekordbox/api/rekordbox';
   import SettingsModal from '$lib/features/workspace/components/SettingsModal.svelte';
   import ToastStack, { type ToastItem } from '$lib/ui/ToastStack.svelte';
+  import TaskProgressBanner from '$lib/ui/TaskProgressBanner.svelte';
+  import { listenTaskProgress, type TaskProgressEvent } from '$lib/features/workspace/api/progress';
 
   const TOAST_TIMEOUT_MS = 7000;
   const MAX_TOASTS = 5;
@@ -91,6 +93,8 @@
   let isLoading = $state(true);
   let isBusy = $state(false);
   let toasts = $state<ToastItem[]>([]);
+  let activeTasks = $state<TaskProgressEvent[]>([]);
+  let unlistenProgress: (() => void) | null = null;
   let nextToastId = 1;
   const toastTimers: Record<number, ReturnType<typeof setTimeout>> = {};
 
@@ -153,7 +157,32 @@
     pushToast('error', formatError(err));
   }
 
+  function handleTaskProgress(event: TaskProgressEvent) {
+    if (event.done) {
+      activeTasks = activeTasks.filter((t) => t.taskId !== event.taskId);
+      return;
+    }
+    const idx = activeTasks.findIndex((t) => t.taskId === event.taskId);
+    if (idx >= 0) {
+      activeTasks = activeTasks.map((t, i) => (i === idx ? event : t));
+    } else {
+      activeTasks = [...activeTasks, event];
+    }
+  }
+
+  function handleCancelTask(taskId: string) {
+    if (taskId === 'convert') {
+      void cancelConversion();
+    } else if (taskId === 'musicbrainz-batch') {
+      void cancelMusicBrainzLookup();
+    }
+  }
+
   onDestroy(() => {
+    if (unlistenProgress) {
+      unlistenProgress();
+      unlistenProgress = null;
+    }
     for (const id of Object.keys(toastTimers)) {
       const numId = Number(id);
       const timer = toastTimers[numId];
@@ -189,6 +218,9 @@
   }
 
   onMount(async () => {
+    void listenTaskProgress(handleTaskProgress).then((unlisten) => {
+      unlistenProgress = unlisten;
+    });
     try {
       const [loadedSnap, loadedProfiles] = await Promise.all([
         getWorkspaceSnapshot(),
@@ -822,4 +854,5 @@
   />
 {/if}
 
+<TaskProgressBanner tasks={activeTasks} onCancel={handleCancelTask} />
 <ToastStack {toasts} onDismiss={dismissToast} />

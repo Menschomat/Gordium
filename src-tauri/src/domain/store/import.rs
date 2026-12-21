@@ -12,13 +12,23 @@ use super::super::model::{
     ImpactPreview, ImportRoot, ImportSummary, RescanSummary, TrackAvailability, TrackRecord,
     WorkspaceSnapshot,
 };
+use super::super::progress::ProgressReporter;
 use super::LibraryStore;
 use super::persistence::now_ms;
 
 impl LibraryStore {
+    #[cfg(test)]
     pub fn import_root(
         &self,
         raw_path: &str,
+    ) -> Result<(ImportSummary, WorkspaceSnapshot), String> {
+        self.import_root_with_progress(raw_path, &ProgressReporter::noop())
+    }
+
+    pub fn import_root_with_progress(
+        &self,
+        raw_path: &str,
+        progress: &ProgressReporter,
     ) -> Result<(ImportSummary, WorkspaceSnapshot), String> {
         let input_path = PathBuf::from(raw_path.trim());
         if raw_path.trim().is_empty() || !input_path.exists() || !input_path.is_dir() {
@@ -27,6 +37,8 @@ impl LibraryStore {
         let canonical_root = fs::canonicalize(&input_path)
             .map_err(|e| format!("Unable to resolve folder path: {e}"))?;
         let canonical_root_str = canonical_root.to_string_lossy().into_owned();
+
+        progress.start(None, Some("Scanning folder…".to_owned()));
 
         // Collect supported audio files outside the lock so disk reads stay responsive.
         let mut discovered_paths = Vec::new();
@@ -51,8 +63,10 @@ impl LibraryStore {
             info: audio::ProbedTrackInfo,
         }
 
-        let mut scanned = Vec::with_capacity(discovered_paths.len());
-        for path in discovered_paths {
+        let total = discovered_paths.len();
+        progress.advance(0, Some(total), Some("Reading audio files…".to_owned()));
+        let mut scanned = Vec::with_capacity(total);
+        for (idx, path) in discovered_paths.into_iter().enumerate() {
             let Ok(canon) = fs::canonicalize(&path) else {
                 continue;
             };
@@ -60,6 +74,7 @@ impl LibraryStore {
                 .file_name()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default();
+            progress.advance(idx + 1, Some(total), Some(filename.clone()));
             let folder_path = canon
                 .parent()
                 .map(|p| p.to_string_lossy().into_owned())
@@ -325,7 +340,16 @@ impl LibraryStore {
         Ok(Self::build_snapshot(&inner))
     }
 
+    #[cfg(test)]
     pub fn rescan_all(&self) -> Result<(RescanSummary, WorkspaceSnapshot), String> {
+        self.rescan_all_with_progress(&ProgressReporter::noop())
+    }
+
+    pub fn rescan_all_with_progress(
+        &self,
+        progress: &ProgressReporter,
+    ) -> Result<(RescanSummary, WorkspaceSnapshot), String> {
+        progress.start(None, Some("Scanning folders…".to_owned()));
         let roots: Vec<ImportRoot> = {
             let inner = self.lock()?;
             inner.state.roots.clone()
@@ -362,14 +386,6 @@ impl LibraryStore {
                 .collect()
         };
 
-        let mut probed_existing = HashMap::new();
-        for (id, canon_str) in existing_paths {
-            let p = PathBuf::from(&canon_str);
-            if p.exists() && p.is_file() {
-                probed_existing.insert(id, read_track_metadata(&p));
-            }
-        }
-
         let existing_canon_set: HashSet<String> = {
             let inner = self.lock()?;
             inner
@@ -380,21 +396,43 @@ impl LibraryStore {
                 .collect()
         };
 
-        let mut newly_probed = Vec::new();
-        for (canon_str, (root_id, path)) in discovered_by_canon {
-            if !existing_canon_set.contains(&canon_str) {
-                let filename = path
-                    .file_name()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                let folder_path = path
-                    .parent()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                let format = format_label_for_path(&path);
-                let info = read_track_metadata(&path);
-                newly_probed.push((root_id, canon_str, filename, folder_path, format, info));
+        let new_paths: Vec<(String, String, PathBuf)> = discovered_by_canon
+            .into_iter()
+            .filter(|(canon_str, _)| !existing_canon_set.contains(canon_str))
+            .map(|(canon_str, (root_id, path))| (canon_str, root_id, path))
+            .collect();
+        let total = existing_paths.len() + new_paths.len();
+        let mut step = 0usize;
+
+        let mut probed_existing = HashMap::new();
+        for (id, canon_str) in existing_paths {
+            let p = PathBuf::from(&canon_str);
+            step += 1;
+            let name = p
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            progress.advance(step, Some(total), Some(name));
+            if p.exists() && p.is_file() {
+                probed_existing.insert(id, read_track_metadata(&p));
             }
+        }
+
+        let mut newly_probed = Vec::new();
+        for (canon_str, root_id, path) in new_paths {
+            let filename = path
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            step += 1;
+            progress.advance(step, Some(total), Some(filename.clone()));
+            let folder_path = path
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let format = format_label_for_path(&path);
+            let info = read_track_metadata(&path);
+            newly_probed.push((root_id, canon_str, filename, folder_path, format, info));
         }
 
         let mut inner = self.lock()?;

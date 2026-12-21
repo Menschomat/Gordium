@@ -1,14 +1,15 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::State;
+use tauri::{AppHandle, State};
 
+use super::progress::tauri_progress_reporter;
 use crate::domain::model::{
     ParsedMetadataSuggestion, SourceLinkKind, TrackMetadataUpdate, WorkspaceSnapshot,
 };
 use crate::domain::musicbrainz::{
     BatchApplyCandidate, BatchLookupReport, MusicBrainzCandidate, lookup_musicbrainz,
-    lookup_musicbrainz_batch,
+    lookup_musicbrainz_batch_with_progress,
 };
 use crate::domain::store::LibraryStore;
 
@@ -88,15 +89,20 @@ pub async fn lookup_musicbrainz_track(
 
 #[tauri::command]
 pub async fn batch_lookup_musicbrainz(
+    app: AppHandle,
     track_ids: Vec<String>,
     store: State<'_, Arc<LibraryStore>>,
     cancel: State<'_, MbCancelFlag>,
 ) -> Result<BatchLookupReport, String> {
     let tracks = store.get_tracks_by_ids(&track_ids)?;
     let flag = Arc::clone(&cancel.0);
-    tauri::async_runtime::spawn_blocking(move || lookup_musicbrainz_batch(&tracks, &flag))
-        .await
-        .map_err(|e| format!("Batch MusicBrainz lookup failed: {e}"))
+    let progress =
+        tauri_progress_reporter(app, "musicbrainz-batch", "Looking up MusicBrainz", true);
+    tauri::async_runtime::spawn_blocking(move || {
+        lookup_musicbrainz_batch_with_progress(&tracks, &flag, &progress)
+    })
+    .await
+    .map_err(|e| format!("Batch MusicBrainz lookup failed: {e}"))
 }
 
 #[tauri::command]
@@ -106,13 +112,18 @@ pub fn cancel_musicbrainz_lookup(cancel: State<'_, MbCancelFlag>) {
 
 #[tauri::command]
 pub async fn batch_apply_musicbrainz(
+    app: AppHandle,
     entries: Vec<BatchApplyCandidate>,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
     let store = Arc::clone(store.inner());
-    tauri::async_runtime::spawn_blocking(move || store.batch_apply_musicbrainz(entries))
-        .await
-        .map_err(|e| format!("Apply MusicBrainz matches task failed: {e}"))?
+    let progress =
+        tauri_progress_reporter(app, "musicbrainz-apply", "Applying MusicBrainz tags", false);
+    tauri::async_runtime::spawn_blocking(move || {
+        store.batch_apply_musicbrainz_with_progress(entries, &progress)
+    })
+    .await
+    .map_err(|e| format!("Apply MusicBrainz matches task failed: {e}"))?
 }
 
 const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[

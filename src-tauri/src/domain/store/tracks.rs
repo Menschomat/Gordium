@@ -9,6 +9,7 @@ use super::super::model::{
     MAX_PINNED_GENRES, ParsedMetadataSuggestion, PlaybackReport, PlaybackReportStatus,
     SourceLinkKind, TrackAvailability, TrackMetadataUpdate, WorkspaceSnapshot,
 };
+use super::super::progress::ProgressReporter;
 use super::super::soundcloud::SoundCloudTrackSync;
 use super::super::{convert, musicbrainz, players};
 use super::LibraryStore;
@@ -148,6 +149,7 @@ impl LibraryStore {
         ))
     }
 
+    #[cfg(test)]
     pub fn convert_tracks_in_place(
         &self,
         track_ids: &[String],
@@ -155,17 +157,35 @@ impl LibraryStore {
         for_player_id: Option<&str>,
         cancel_flag: &std::sync::atomic::AtomicBool,
     ) -> Result<(convert::ConversionReport, WorkspaceSnapshot), String> {
+        self.convert_tracks_in_place_with_progress(
+            track_ids,
+            target_format,
+            for_player_id,
+            cancel_flag,
+            &ProgressReporter::noop(),
+        )
+    }
+
+    pub fn convert_tracks_in_place_with_progress(
+        &self,
+        track_ids: &[String],
+        target_format: convert::ConversionTargetFormat,
+        for_player_id: Option<&str>,
+        cancel_flag: &std::sync::atomic::AtomicBool,
+        progress: &ProgressReporter,
+    ) -> Result<(convert::ConversionReport, WorkspaceSnapshot), String> {
         let tracks = {
             let inner = self.lock()?;
             inner.state.tracks.clone()
         };
 
-        let (report, updates) = convert::execute_in_place_conversion(
+        let (report, updates) = convert::execute_in_place_conversion_with_progress(
             track_ids,
             target_format,
             for_player_id,
             &tracks,
             cancel_flag,
+            progress,
         );
 
         let mut inner = self.lock()?;
@@ -541,18 +561,29 @@ impl LibraryStore {
         Ok(Self::build_snapshot(&inner))
     }
 
+    #[cfg(test)]
     pub fn batch_apply_musicbrainz(
         &self,
         entries: Vec<musicbrainz::BatchApplyCandidate>,
     ) -> Result<WorkspaceSnapshot, String> {
+        self.batch_apply_musicbrainz_with_progress(entries, &ProgressReporter::noop())
+    }
+
+    pub fn batch_apply_musicbrainz_with_progress(
+        &self,
+        entries: Vec<musicbrainz::BatchApplyCandidate>,
+        progress: &ProgressReporter,
+    ) -> Result<WorkspaceSnapshot, String> {
         if entries.is_empty() {
             return Err("No candidates selected to apply.".to_owned());
         }
+        let total = entries.len();
+        progress.start(Some(total), Some("Applying MusicBrainz tags…".to_owned()));
         let mut inner = self.lock()?;
         let before = inner.state.clone();
         let mut applied_count = 0usize;
 
-        for entry in entries {
+        for (idx, entry) in entries.into_iter().enumerate() {
             let Some(track) = inner
                 .state
                 .tracks
@@ -561,6 +592,7 @@ impl LibraryStore {
             else {
                 continue;
             };
+            progress.advance(idx + 1, Some(total), Some(track.filename.clone()));
 
             let fill = entry.fill_blanks_only;
             let title_trim = entry.title.trim();

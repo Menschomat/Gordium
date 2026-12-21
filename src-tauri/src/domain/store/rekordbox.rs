@@ -5,6 +5,7 @@ use super::super::audio::{
     is_id3_standard_format, write_dj_tags_to_file, write_genre_tags_to_file, write_metadata_to_file,
 };
 use super::super::model::{RekordboxSettings, TrackAvailability, WorkspaceSnapshot};
+use super::super::progress::ProgressReporter;
 use super::super::rekordbox::{
     RekordboxExportReport, RekordboxPullEntry, RekordboxPullReport, RekordboxScanReport,
     build_missing_stem_index, compute_rekordbox_diff, export_rekordbox_xml, match_rekordbox_track,
@@ -33,7 +34,10 @@ impl LibraryStore {
         Ok(Self::build_snapshot(&inner))
     }
 
-    pub fn scan_rekordbox(&self) -> Result<RekordboxScanReport, String> {
+    pub fn scan_rekordbox_with_progress(
+        &self,
+        progress: &ProgressReporter,
+    ) -> Result<RekordboxScanReport, String> {
         let (xml_path, tracks, genres) = {
             let inner = self.lock()?;
             if !inner.state.rekordbox.enabled {
@@ -51,15 +55,21 @@ impl LibraryStore {
             (path, inner.state.tracks.clone(), inner.state.genres.clone())
         };
 
+        let basename = Path::new(&xml_path)
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| xml_path.clone());
+        progress.start(None, Some(basename));
         let rb_tracks = parse_rekordbox_xml(Path::new(&xml_path))?;
         Ok(compute_rekordbox_diff(
             &xml_path, &rb_tracks, &tracks, &genres,
         ))
     }
 
-    pub fn apply_rekordbox_pull(
+    pub fn apply_rekordbox_pull_with_progress(
         &self,
         entries: Vec<RekordboxPullEntry>,
+        progress: &ProgressReporter,
     ) -> Result<(RekordboxPullReport, WorkspaceSnapshot), String> {
         if entries.is_empty() {
             let snap = self.get_snapshot()?;
@@ -89,6 +99,8 @@ impl LibraryStore {
                 })?
         };
 
+        let total = entries.len();
+        progress.start(Some(total), Some("Reading Rekordbox XML…".to_owned()));
         let rb_tracks = parse_rekordbox_xml(Path::new(&xml_path))?;
         let rb_by_path: HashMap<&str, _> = rb_tracks
             .iter()
@@ -102,7 +114,7 @@ impl LibraryStore {
         let mut skipped_locked_count = 0usize;
         let mut failed = Vec::new();
 
-        for entry in entries {
+        for (idx, entry) in entries.into_iter().enumerate() {
             let field_set: HashSet<&str> = entry.fields.iter().map(String::as_str).collect();
             if field_set.is_empty() {
                 continue;
@@ -115,6 +127,7 @@ impl LibraryStore {
             else {
                 continue;
             };
+            progress.advance(idx + 1, Some(total), Some(track.filename.clone()));
             let Some((rb, _)) = match_rekordbox_track(track, &rb_by_path, &rb_missing_by_stem)
             else {
                 continue;
@@ -287,10 +300,12 @@ impl LibraryStore {
         ))
     }
 
-    pub fn export_rekordbox(
+    pub fn export_rekordbox_with_progress(
         &self,
         output_path_override: Option<String>,
+        progress: &ProgressReporter,
     ) -> Result<RekordboxExportReport, String> {
+        progress.start(None, Some("Writing XML…".to_owned()));
         let (source_xml, output_path, tracks, genres) = {
             let inner = self.lock()?;
             if !inner.state.rekordbox.enabled {

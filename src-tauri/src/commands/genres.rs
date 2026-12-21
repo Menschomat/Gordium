@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
-use tauri::State;
+use tauri::{AppHandle, State};
 
+use super::progress::tauri_progress_reporter;
 use crate::domain::model::{
     GenreNode, ImpactPreview, ResolutionRequest, RuleKind, WorkspaceSnapshot,
 };
@@ -31,14 +32,18 @@ pub async fn create_genre(
 
 #[tauri::command]
 pub async fn rename_genre(
+    app: AppHandle,
     genre_id: String,
     new_name: String,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
     let store = Arc::clone(store.inner());
-    tauri::async_runtime::spawn_blocking(move || store.rename_genre(&genre_id, &new_name))
-        .await
-        .map_err(|e| format!("Rename genre task failed: {e}"))?
+    let progress = tauri_progress_reporter(app, "genre-update", "Updating genre tags", false);
+    tauri::async_runtime::spawn_blocking(move || {
+        store.rename_genre_with_progress(&genre_id, &new_name, &progress)
+    })
+    .await
+    .map_err(|e| format!("Rename genre task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -67,14 +72,18 @@ pub fn preview_merge_genre(
 
 #[tauri::command]
 pub async fn merge_genre(
+    app: AppHandle,
     source_id: String,
     target_id: String,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
     let store = Arc::clone(store.inner());
-    tauri::async_runtime::spawn_blocking(move || store.merge_genre(&source_id, &target_id))
-        .await
-        .map_err(|e| format!("Merge genre task failed: {e}"))?
+    let progress = tauri_progress_reporter(app, "genre-update", "Updating genre tags", false);
+    tauri::async_runtime::spawn_blocking(move || {
+        store.merge_genre_with_progress(&source_id, &target_id, &progress)
+    })
+    .await
+    .map_err(|e| format!("Merge genre task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -88,14 +97,18 @@ pub fn preview_delete_genre(
 
 #[tauri::command]
 pub async fn delete_genre(
+    app: AppHandle,
     genre_id: String,
     reassign_to: Option<String>,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
     let store = Arc::clone(store.inner());
-    tauri::async_runtime::spawn_blocking(move || store.delete_genre(&genre_id, reassign_to))
-        .await
-        .map_err(|e| format!("Delete genre task failed: {e}"))?
+    let progress = tauri_progress_reporter(app, "genre-update", "Updating genre tags", false);
+    tauri::async_runtime::spawn_blocking(move || {
+        store.delete_genre_with_progress(&genre_id, reassign_to, &progress)
+    })
+    .await
+    .map_err(|e| format!("Delete genre task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -108,13 +121,17 @@ pub fn preview_resolution(
 
 #[tauri::command]
 pub async fn apply_resolution(
+    app: AppHandle,
     request: ResolutionRequest,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
     let store = Arc::clone(store.inner());
-    tauri::async_runtime::spawn_blocking(move || store.apply_resolution(request))
-        .await
-        .map_err(|e| format!("Apply resolution task failed: {e}"))?
+    let progress = tauri_progress_reporter(app, "genre-update", "Updating genre tags", false);
+    tauri::async_runtime::spawn_blocking(move || {
+        store.apply_resolution_with_progress(request, &progress)
+    })
+    .await
+    .map_err(|e| format!("Apply resolution task failed: {e}"))?
 }
 
 #[tauri::command]

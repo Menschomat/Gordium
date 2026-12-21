@@ -8,6 +8,7 @@ use super::super::model::{
     GenreNode, GenreRule, ImpactPreview, ResolutionAction, ResolutionRequest, RuleKind,
     TrackAvailability, WorkspaceSnapshot,
 };
+use super::super::progress::ProgressReporter;
 use super::super::resolution::{
     clean_display_name, collect_descendant_ids, normalize_label, resolve_track,
 };
@@ -106,10 +107,20 @@ impl LibraryStore {
         Ok((node, Self::build_snapshot(&inner)))
     }
 
+    #[cfg(test)]
     pub fn rename_genre(
         &self,
         genre_id: &str,
         new_name: &str,
+    ) -> Result<WorkspaceSnapshot, String> {
+        self.rename_genre_with_progress(genre_id, new_name, &ProgressReporter::noop())
+    }
+
+    pub fn rename_genre_with_progress(
+        &self,
+        genre_id: &str,
+        new_name: &str,
+        progress: &ProgressReporter,
     ) -> Result<WorkspaceSnapshot, String> {
         let mut inner = self.lock()?;
         let parent_id = inner
@@ -134,11 +145,27 @@ impl LibraryStore {
             node.name = cleaned.clone();
         }
         // Write the renamed genre directly to standard files that have it approved.
+        let total = inner
+            .state
+            .tracks
+            .iter()
+            .filter(|t| {
+                t.approved_genre_id.as_deref() == Some(genre_id)
+                    && is_id3_standard_format(&t.format)
+                    && t.availability == TrackAvailability::Available
+            })
+            .count();
+        if total > 0 {
+            progress.start(Some(total), Some(format!("Renaming to \"{cleaned}\"…")));
+        }
+        let mut step = 0usize;
         for track in &mut inner.state.tracks {
             if track.approved_genre_id.as_deref() == Some(genre_id)
                 && is_id3_standard_format(&track.format)
                 && track.availability == TrackAvailability::Available
             {
+                step += 1;
+                progress.advance(step, Some(total), Some(track.filename.clone()));
                 let p = Path::new(&track.canonical_path);
                 if p.exists() {
                     if let Err(err) = write_genre_tags_to_file(p, std::slice::from_ref(&cleaned)) {
@@ -320,10 +347,20 @@ impl LibraryStore {
         })
     }
 
+    #[cfg(test)]
     pub fn merge_genre(
         &self,
         source_id: &str,
         target_id: &str,
+    ) -> Result<WorkspaceSnapshot, String> {
+        self.merge_genre_with_progress(source_id, target_id, &ProgressReporter::noop())
+    }
+
+    pub fn merge_genre_with_progress(
+        &self,
+        source_id: &str,
+        target_id: &str,
+        progress: &ProgressReporter,
     ) -> Result<WorkspaceSnapshot, String> {
         let mut inner = self.lock()?;
         let preview = Self::preview_merge_genre_inner(&inner, source_id, target_id)?;
@@ -346,11 +383,30 @@ impl LibraryStore {
             .map(|g| g.name.clone())
             .ok_or_else(|| "Target genre not found.".to_owned())?;
 
+        let total = inner
+            .state
+            .tracks
+            .iter()
+            .filter(|t| {
+                t.approved_genre_id.as_deref() == Some(source_id)
+                    && is_id3_standard_format(&t.format)
+                    && t.availability == TrackAvailability::Available
+            })
+            .count();
+        if total > 0 {
+            progress.start(
+                Some(total),
+                Some(format!("Merging into \"{target_name}\"…")),
+            );
+        }
+        let mut step = 0usize;
         for track in &mut inner.state.tracks {
             if track.approved_genre_id.as_deref() == Some(source_id) {
                 if is_id3_standard_format(&track.format)
                     && track.availability == TrackAvailability::Available
                 {
+                    step += 1;
+                    progress.advance(step, Some(total), Some(track.filename.clone()));
                     let p = Path::new(&track.canonical_path);
                     if p.exists() {
                         if let Err(err) =
@@ -515,10 +571,11 @@ impl LibraryStore {
         })
     }
 
-    pub fn delete_genre(
+    pub fn delete_genre_with_progress(
         &self,
         genre_id: &str,
         reassign_to: Option<String>,
+        progress: &ProgressReporter,
     ) -> Result<WorkspaceSnapshot, String> {
         let mut inner = self.lock()?;
         let preview = Self::preview_delete_genre_inner(&inner, genre_id, reassign_to.clone())?;
@@ -545,12 +602,28 @@ impl LibraryStore {
                 .map(|g| g.name.clone())
         });
 
+        let total = inner
+            .state
+            .tracks
+            .iter()
+            .filter(|t| {
+                t.approved_genre_id.as_deref() == Some(genre_id)
+                    && is_id3_standard_format(&t.format)
+                    && t.availability == TrackAvailability::Available
+            })
+            .count();
+        if total > 0 {
+            progress.start(Some(total), Some(format!("Removing \"{name}\"…")));
+        }
+        let mut step = 0usize;
         // Reassign tracks explicitly or return them to unresolved state, updating tags in place.
         for track in &mut inner.state.tracks {
             if track.approved_genre_id.as_deref() == Some(genre_id) {
                 if is_id3_standard_format(&track.format)
                     && track.availability == TrackAvailability::Available
                 {
+                    step += 1;
+                    progress.advance(step, Some(total), Some(track.filename.clone()));
                     let p = Path::new(&track.canonical_path);
                     if p.exists() {
                         let new_genres = reassign_name.clone().into_iter().collect::<Vec<_>>();
@@ -716,7 +789,16 @@ impl LibraryStore {
         })
     }
 
+    #[cfg(test)]
     pub fn apply_resolution(&self, req: ResolutionRequest) -> Result<WorkspaceSnapshot, String> {
+        self.apply_resolution_with_progress(req, &ProgressReporter::noop())
+    }
+
+    pub fn apply_resolution_with_progress(
+        &self,
+        req: ResolutionRequest,
+        progress: &ProgressReporter,
+    ) -> Result<WorkspaceSnapshot, String> {
         if req.track_ids.is_empty() {
             return Err("Select at least one track to resolve.".to_owned());
         }
@@ -823,8 +905,15 @@ impl LibraryStore {
             }
         };
 
+        progress.start(
+            Some(eligible_count),
+            Some(format!("Assigning \"{target_genre_name}\"…")),
+        );
+        let mut step = 0usize;
         for track in &mut inner.state.tracks {
             if selected.contains(track.id.as_str()) && is_id3_standard_format(&track.format) {
+                step += 1;
+                progress.advance(step, Some(eligible_count), Some(track.filename.clone()));
                 let p = Path::new(&track.canonical_path);
                 if track.availability == TrackAvailability::Available && p.exists() {
                     if let Err(err) =
