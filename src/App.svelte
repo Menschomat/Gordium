@@ -1,8 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import ArrowCounterClockwise from 'phosphor-svelte/lib/ArrowCounterClockwise';
   import Gear from 'phosphor-svelte/lib/Gear';
-  import X from 'phosphor-svelte/lib/X';
   import {
     applyResolution,
     addTrackSourceLink,
@@ -69,13 +68,18 @@
   import GenreManagerView from '$lib/features/genres/components/GenreManagerView.svelte';
   import SwipeView from '$lib/features/swipe/components/SwipeView.svelte';
   import SettingsModal from '$lib/features/workspace/components/SettingsModal.svelte';
+  import ToastStack, { type ToastItem } from '$lib/ui/ToastStack.svelte';
+
+  const TOAST_TIMEOUT_MS = 7000;
+  const MAX_TOASTS = 5;
 
   let snapshot = $state<WorkspaceSnapshot>(emptySnapshot());
   let activeTab = $state<AppTab>('library');
   let isLoading = $state(true);
   let isBusy = $state(false);
-  let errorMessage = $state('');
-  let statusMessage = $state('');
+  let toasts = $state<ToastItem[]>([]);
+  let nextToastId = 1;
+  const toastTimers: Record<number, ReturnType<typeof setTimeout>> = {};
 
   // Persisted filter/selection state across tab switches
   let libraryRootId = $state('');
@@ -100,19 +104,55 @@
     ).length,
   );
 
+  function dismissToast(id: number) {
+    const timer = toastTimers[id];
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      delete toastTimers[id];
+    }
+    toasts = toasts.filter((t) => t.id !== id);
+  }
+
+  function pushToast(tone: 'info' | 'error', message: string) {
+    const trimmed = message.trim();
+    if (!trimmed) return;
+    const id = nextToastId++;
+    const next = [...toasts, { id, tone, message: trimmed }];
+    while (next.length > MAX_TOASTS) {
+      const removed = next.shift();
+      if (removed) {
+        const timer = toastTimers[removed.id];
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          delete toastTimers[removed.id];
+        }
+      }
+    }
+    toasts = next;
+    toastTimers[id] = setTimeout(() => dismissToast(id), TOAST_TIMEOUT_MS);
+  }
+
   function showStatus(message: string) {
-    statusMessage = message;
-    errorMessage = '';
+    pushToast('info', message);
   }
 
   function showError(err: unknown) {
-    errorMessage = formatError(err);
-    statusMessage = '';
+    pushToast('error', formatError(err));
   }
+
+  onDestroy(() => {
+    for (const id of Object.keys(toastTimers)) {
+      const numId = Number(id);
+      const timer = toastTimers[numId];
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        delete toastTimers[numId];
+      }
+    }
+  });
 
   async function runAction<T>(fn: () => Promise<T>): Promise<T | null> {
     isBusy = true;
-    errorMessage = '';
     try {
       return await fn();
     } catch (err: unknown) {
@@ -593,41 +633,6 @@
     </div>
   </header>
 
-  {#if errorMessage}
-    <div
-      role="alert"
-      class="flex items-center justify-between gap-3 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-800 dark:text-red-200"
-    >
-      <span>{errorMessage}</span>
-      <button
-        type="button"
-        aria-label="Dismiss"
-        title="Dismiss"
-        onclick={() => (errorMessage = '')}
-        class="rounded p-0.5 hover:bg-red-500/15"
-      >
-        <X size={14} aria-hidden="true" />
-      </button>
-    </div>
-  {:else if statusMessage}
-    <div
-      role="status"
-      aria-live="polite"
-      class="flex items-center justify-between gap-3 border-b border-emerald-500/25 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-800 dark:text-emerald-200"
-    >
-      <span>{statusMessage}</span>
-      <button
-        type="button"
-        aria-label="Dismiss"
-        title="Dismiss"
-        onclick={() => (statusMessage = '')}
-        class="rounded p-0.5 hover:bg-emerald-500/15"
-      >
-        <X size={14} aria-hidden="true" />
-      </button>
-    </div>
-  {/if}
-
   <main class="min-h-0 flex-1 p-4">
     {#if isLoading}
       <div
@@ -722,3 +727,5 @@
     onClose={() => (showSettings = false)}
   />
 {/if}
+
+<ToastStack {toasts} onDismiss={dismissToast} />
