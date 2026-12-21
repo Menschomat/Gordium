@@ -86,7 +86,7 @@ pub fn write_genre_tags_to_file(path: &Path, genres: &[String]) -> Result<(), St
         .tag_mut(tag_type)
         .ok_or_else(|| "Unable to access standard tag container.".to_owned())?;
 
-    tag.remove_key(&ItemKey::Genre);
+    tag.remove_key(ItemKey::Genre);
     for genre in genres {
         let trimmed = genre.trim();
         if !trimmed.is_empty() {
@@ -133,8 +133,13 @@ pub fn write_metadata_to_file(
     if let Some(al) = album.map(str::trim).filter(|s| !s.is_empty()) {
         tag.set_album(al.to_owned());
     }
-    if let Some(y) = year.filter(|&v| v > 0) {
-        tag.set_year(y);
+    if let Some(y) = year.filter(|&v| v > 0)
+        && let Ok(yr) = u16::try_from(y)
+    {
+        tag.set_date(lofty::tag::items::Timestamp {
+            year: yr,
+            ..Default::default()
+        });
     }
 
     tag.save_to_path(path, WriteOptions::default())
@@ -247,7 +252,7 @@ fn non_empty_trimmed(val: Option<String>) -> Option<String> {
 fn collect_embedded_genres(tagged: &lofty::file::TaggedFile) -> Vec<String> {
     let mut values = Vec::new();
     for tag in tagged.tags() {
-        for item in tag.get_strings(&ItemKey::Genre) {
+        for item in tag.get_strings(ItemKey::Genre) {
             let trimmed = item.trim();
             if !trimmed.is_empty() {
                 values.push(trimmed.to_owned());

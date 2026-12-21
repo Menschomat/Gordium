@@ -20,11 +20,11 @@ tauri-plugin-dialog = "2"
 tauri-plugin-mcp-bridge = { version = "0.13.3", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-lofty = "0.22"
+lofty = "0.26"
 symphonia = { version = "0.5", features = ["pcm", "wav", "aiff", "mp3", "isomp4", "aac", "alac", "flac"] }
-walkdir = "2"
+walkdir = "3"
 uuid = { version = "1", features = ["v4"] }
-base64 = "0.22"
+base64 = "0.23"
 trash = "5"
 ureq = "3.6"
 

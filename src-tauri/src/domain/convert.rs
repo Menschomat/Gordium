@@ -792,10 +792,10 @@ fn copy_metadata_to_aiff(
         source_title = primary.title().map(|s| s.into_owned());
         source_artist = primary.artist().map(|s| s.into_owned());
         source_album = primary.album().map(|s| s.into_owned());
-        source_year = primary.year();
+        source_year = primary.date().map(|ts| u32::from(ts.year));
         source_picture = primary.pictures().first().cloned();
         if genres.is_empty() {
-            for item in primary.get_strings(&ItemKey::Genre) {
+            for item in primary.get_strings(ItemKey::Genre) {
                 let trimmed = item.trim();
                 if !trimmed.is_empty() && !genres.contains(&trimmed.to_owned()) {
                     genres.push(trimmed.to_owned());
@@ -825,8 +825,13 @@ fn copy_metadata_to_aiff(
     if let Some(al) = source_album.filter(|s| !s.trim().is_empty()) {
         tag.set_album(al);
     }
-    if let Some(y) = source_year {
-        tag.set_year(y);
+    if let Some(y) = source_year
+        && let Ok(yr) = u16::try_from(y)
+    {
+        tag.set_date(lofty::tag::items::Timestamp {
+            year: yr,
+            ..Default::default()
+        });
     }
     for g in &genres {
         let trimmed = g.trim();
