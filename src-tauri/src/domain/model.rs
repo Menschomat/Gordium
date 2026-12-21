@@ -58,7 +58,7 @@ pub struct PlaybackReport {
     pub modified_ms: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackRecord {
     pub id: String,

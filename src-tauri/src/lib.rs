@@ -22,7 +22,7 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .map_err(|e| format!("Failed to resolve app data dir: {e}"))?;
-            let state_path = data_dir.join("gordium-state.json");
+            let state_path = data_dir.join("gordium.db");
             let store = Arc::new(LibraryStore::open(state_path)?);
             let stream_server = AudioStreamServer::start(Arc::clone(&store))?;
             let convert_cancel =

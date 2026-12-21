@@ -1,3 +1,4 @@
+mod db;
 mod genres;
 mod import;
 mod persistence;
@@ -9,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use self::db::SqliteDb;
 use super::audio::{extract_waveform, is_id3_standard_format, write_genre_tags_to_file};
 use super::duplicates::analyze_duplicates;
 use super::model::{
@@ -27,7 +29,7 @@ pub(super) struct UndoEntry {
 }
 
 pub(super) struct StoreInner {
-    pub(super) state_path: PathBuf,
+    pub(super) db: SqliteDb,
     pub(super) state: LibraryState,
     pub(super) undo_stack: Vec<UndoEntry>,
     pub(super) duplicate_groups: Vec<DuplicateGroupView>,
@@ -40,37 +42,64 @@ pub struct LibraryStore {
 
 impl LibraryStore {
     pub fn open(state_path: PathBuf) -> Result<Self, String> {
-        let state = if state_path.exists() {
-            let content = fs::read_to_string(&state_path)
-                .map_err(|e| format!("Failed to read library state: {e}"))?;
+        let (db_path, legacy_json_path) = if state_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        {
+            (state_path.with_extension("db"), state_path)
+        } else {
+            let legacy = state_path.with_file_name("gordium-state.json");
+            (state_path, legacy)
+        };
+
+        let (db, state) = if !db_path.exists() && legacy_json_path.exists() {
+            let content = fs::read_to_string(&legacy_json_path)
+                .map_err(|e| format!("Failed to read legacy library state: {e}"))?;
             let mut loaded: LibraryState = serde_json::from_str(&content)
-                .map_err(|e| format!("Failed to parse library state: {e}"))?;
+                .map_err(|e| format!("Failed to parse legacy library state: {e}"))?;
             loaded.schema_version = SCHEMA_VERSION;
-            let mut migrated_legacy_artwork = false;
             for track in &mut loaded.tracks {
                 if let Some(legacy) = track.legacy_artwork_data_url.take()
                     && !legacy.is_empty()
                 {
                     track.has_artwork = true;
-                    migrated_legacy_artwork = true;
                 }
             }
-            if migrated_legacy_artwork {
-                // Immediately shrink legacy JSON state on disk after dropping inline base64 covers.
-                let _ = Self::persist_state(&state_path, &loaded);
+
+            let mut db = SqliteDb::open(&db_path)?;
+            if let Err(err) = db.save_full_state(&loaded) {
+                drop(db);
+                let _ = fs::remove_file(&db_path);
+                let _ = fs::remove_file(db_path.with_extension("db-wal"));
+                let _ = fs::remove_file(db_path.with_extension("db-shm"));
+                return Err(err);
             }
-            loaded
+
+            // Preserve the legacy JSON file as a rollback backup.
+            let backup_name = format!(
+                "{}.migrated.bak",
+                legacy_json_path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("gordium-state.json")
+            );
+            let backup_path = legacy_json_path.with_file_name(backup_name);
+            let _ = fs::rename(&legacy_json_path, &backup_path);
+            (db, loaded)
         } else {
-            LibraryState::default()
+            let db = SqliteDb::open(&db_path)?;
+            let state = db.load_state()?;
+            (db, state)
         };
 
         let duplicate_groups = analyze_duplicates(&state.tracks);
 
         Ok(Self {
             inner: Mutex::new(StoreInner {
+                db,
                 state,
                 undo_stack: Vec::new(),
-                state_path,
                 duplicate_groups,
             }),
             waveform_cache: Mutex::new(HashMap::new()),
@@ -219,7 +248,8 @@ impl LibraryStore {
             }
         }
 
-        if let Err(err) = Self::persist_state(&inner.state_path, &next_state) {
+        let inner_ref = &mut *inner;
+        if let Err(err) = inner_ref.db.sync_state(&inner_ref.state, &next_state) {
             inner.undo_stack.push(entry);
             return Err(err);
         }
@@ -232,5 +262,64 @@ impl LibraryStore {
             preserved_genre_names,
             snapshot,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    #[test]
+    fn migrates_legacy_json_to_sqlite_and_creates_backup() {
+        let dir = std::env::temp_dir()
+            .join("gordium-store-migrate-tests")
+            .join(Uuid::new_v4().to_string());
+        fs::create_dir_all(&dir).unwrap();
+        let json_path = dir.join("gordium-state.json");
+        let db_path = dir.join("gordium.db");
+        let bak_path = dir.join("gordium-state.json.migrated.bak");
+
+        let legacy_json = r#"{
+            "schemaVersion": 1,
+            "roots": [{ "id": "r-1", "path": "/music", "addedAtMs": 42 }],
+            "tracks": [{
+                "id": "t-1",
+                "canonicalPath": "/music/a.aiff",
+                "rootId": "r-1",
+                "filename": "a.aiff",
+                "folderPath": "/music",
+                "title": "Migrated",
+                "artist": "DJ",
+                "durationSecs": 120.0,
+                "format": "AIFF",
+                "artworkDataUrl": "data:image/png;base64,AAAA",
+                "originalGenres": ["Techno"],
+                "previousOriginalGenres": null,
+                "sourceTagsChanged": false,
+                "approvedGenreId": null,
+                "swipeDeferred": false,
+                "availability": { "status": "available" },
+                "fileSize": 1000,
+                "modifiedMs": 50
+            }],
+            "genres": [],
+            "rules": [],
+            "pinnedGenreIds": [],
+            "rekordbox": { "enabled": true, "xmlPath": "/docs/rekordbox.xml", "exportXmlPath": null }
+        }"#;
+        fs::write(&json_path, legacy_json).unwrap();
+
+        let store = LibraryStore::open(db_path.clone()).unwrap();
+        let snap = store.get_snapshot().unwrap();
+        assert_eq!(snap.tracks.len(), 1);
+        assert_eq!(snap.tracks[0].title.as_deref(), Some("Migrated"));
+        assert!(snap.tracks[0].has_artwork);
+        assert!(snap.rekordbox.enabled);
+        assert!(db_path.exists());
+        assert!(bak_path.exists());
+        assert!(!json_path.exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
