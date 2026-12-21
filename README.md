@@ -65,3 +65,7 @@ On macOS, this outputs `src-tauri/target/release/gordium`.
 ## Agent Instructions
 
 Repository engineering instructions live in `AGENTS.md`, `.agent/rules/repository.md`, and `.agents/skills/`. See `START-HERE.md` for the original starter bundle overview.
+
+## License
+
+Gordium is licensed under the GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`). See [LICENSE](LICENSE) for the full text.
