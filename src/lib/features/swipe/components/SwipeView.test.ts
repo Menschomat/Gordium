@@ -352,4 +352,64 @@ describe('SwipeView', () => {
       'g-13',
     ]);
   });
+
+  it('copies SoundCloud search URL and opens MusicBrainz auto-lookup modal', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const onAssignTrack = vi.fn().mockResolvedValue(true);
+    const onSuggestMetadata = vi.fn().mockResolvedValue({
+      title: 'Track A',
+      artist: 'Artist A',
+      mix: null,
+      searchQuery: 'Artist A Track A',
+      cleanedItems: [],
+    });
+    const onLookupMusicBrainz = vi.fn().mockResolvedValue([]);
+
+    render(SwipeView, {
+      snapshot: makeSwipeSnapshot(),
+      mode: 'fresh',
+      isBusy: false,
+      onModeChange: vi.fn(),
+      onAssignTrack,
+      onDeferTrack: vi.fn().mockResolvedValue(true),
+      onTrashTrack: vi.fn().mockResolvedValue(true),
+      onUndo: vi.fn().mockResolvedValue(undefined),
+      onSetPinnedGenres: vi.fn().mockResolvedValue(undefined),
+      onCreateGenre: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn().mockResolvedValue(undefined),
+      onSuggestMetadata,
+      onSaveMetadata: vi.fn().mockResolvedValue(true),
+      onAddSourceLink: vi.fn().mockResolvedValue(true),
+      onRemoveSourceLink: vi.fn().mockResolvedValue(undefined),
+      onLookupMusicBrainz,
+      onReturnToLibrary: vi.fn(),
+    });
+
+    await user.click(screen.getByRole('button', { name: 'SoundCloud' }));
+    expect(writeText).toHaveBeenCalledWith(
+      'https://soundcloud.com/search?q=Artist%20A%20Track%20A',
+    );
+    expect(await screen.findByText('Copied SoundCloud search URL')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'MusicBrainz' }));
+    expect(await screen.findByRole('dialog', { name: 'Metadata Workbench' })).toBeInTheDocument();
+    expect(onSuggestMetadata).toHaveBeenCalledWith('t-a');
+    expect(onLookupMusicBrainz).toHaveBeenCalledWith(
+      'Artist A Track A',
+      'Artist A',
+      'Track A',
+      null,
+      45,
+    );
+
+    // Swipe digit shortcuts must be blocked while the modal is open.
+    await fireEvent.keyDown(window, { key: '1' });
+    expect(onAssignTrack).not.toHaveBeenCalled();
+  });
 });

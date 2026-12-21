@@ -37,6 +37,7 @@
       localMix: string | null,
       localDurationSecs: number | null,
     ) => Promise<MusicBrainzCandidate[] | null>;
+    autoLookupMusicBrainz?: boolean | undefined;
     onClose: () => void;
   }
 
@@ -48,6 +49,7 @@
     onAddSourceLink,
     onRemoveSourceLink,
     onLookupMusicBrainz,
+    autoLookupMusicBrainz = false,
     onClose,
   }: Props = $props();
 
@@ -110,6 +112,17 @@
       if (!track.mix && s.mix) {
         draftMix = s.mix;
         applyMix = true;
+      }
+    }
+
+    if (autoLookupMusicBrainz) {
+      if (!searchQuery.trim()) {
+        searchQuery =
+          [track.artist, track.title].filter(Boolean).join(' ').trim() ||
+          track.filename.replace(/\.[^.]+$/, '');
+      }
+      if (searchQuery.trim()) {
+        await handleSearchMusicBrainz();
       }
     }
   });

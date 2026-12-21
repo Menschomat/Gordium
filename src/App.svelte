@@ -703,6 +703,11 @@
         onSetPinnedGenres={handleSetPinnedGenres}
         onCreateGenre={handleCreateGenre}
         onRetryTrack={handleRetryTrack}
+        onSuggestMetadata={handleSuggestMetadata}
+        onSaveMetadata={handleSaveMetadata}
+        onAddSourceLink={handleAddSourceLink}
+        onRemoveSourceLink={handleRemoveSourceLink}
+        onLookupMusicBrainz={handleLookupMusicBrainz}
         onReturnToLibrary={() => (activeTab = 'library')}
       />
     {/if}

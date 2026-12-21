@@ -1,12 +1,19 @@
 <script lang="ts">
   import ArrowCounterClockwise from 'phosphor-svelte/lib/ArrowCounterClockwise';
+  import Copy from 'phosphor-svelte/lib/Copy';
+  import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
   import PushPin from 'phosphor-svelte/lib/PushPin';
   import Trash from 'phosphor-svelte/lib/Trash';
   import { SvelteMap } from 'svelte/reactivity';
+  import MetadataWorkbenchModal from '$lib/features/library/components/MetadataWorkbenchModal.svelte';
   import {
     formatDuration,
     type GenreView,
+    type MusicBrainzCandidate,
+    type ParsedMetadataSuggestion,
     type ResolvedTrackView,
+    type SourceLinkKind,
+    type TrackMetadataUpdate,
     type WorkspaceSnapshot,
   } from '$lib/features/workspace/api/workspace';
   import {
@@ -31,6 +38,28 @@
     onSetPinnedGenres: (genreIds: string[]) => Promise<void>;
     onCreateGenre: (name: string, parentId: string | null) => Promise<void>;
     onRetryTrack: (trackId: string) => Promise<void>;
+    onSuggestMetadata?: ((trackId: string) => Promise<ParsedMetadataSuggestion | null>) | undefined;
+    onSaveMetadata?:
+      ((trackId: string, update: TrackMetadataUpdate) => Promise<boolean>) | undefined;
+    onAddSourceLink?:
+      | ((
+          trackId: string,
+          provider: string,
+          url: string,
+          kind: SourceLinkKind,
+          label: string | null,
+        ) => Promise<boolean>)
+      | undefined;
+    onRemoveSourceLink?: ((trackId: string, linkId: string) => Promise<void>) | undefined;
+    onLookupMusicBrainz?:
+      | ((
+          query: string,
+          localArtist: string | null,
+          localTitle: string | null,
+          localMix: string | null,
+          localDurationSecs: number | null,
+        ) => Promise<MusicBrainzCandidate[] | null>)
+      | undefined;
     onReturnToLibrary: () => void;
   }
 
@@ -46,6 +75,11 @@
     onSetPinnedGenres,
     onCreateGenre,
     onRetryTrack,
+    onSuggestMetadata,
+    onSaveMetadata,
+    onAddSourceLink,
+    onRemoveSourceLink,
+    onLookupMusicBrainz,
     onReturnToLibrary,
   }: Props = $props();
 
@@ -61,6 +95,7 @@
   let isPickerOpen = $state(false);
   let pickerSearch = $state('');
   let isPinEditorOpen = $state(false);
+  let isMetadataOpen = $state(false);
   let pendingTrashTrack = $state<ResolvedTrackView | null>(null);
   let quickGenreName = $state('');
   let showUnavailable = $state(false);
@@ -319,13 +354,15 @@
         pickerSearch = '';
       } else if (isPinEditorOpen) {
         isPinEditorOpen = false;
+      } else if (isMetadataOpen) {
+        isMetadataOpen = false;
       } else {
         onReturnToLibrary();
       }
       return;
     }
 
-    if (isEditing || pendingTrashTrack || isPickerOpen || isPinEditorOpen) return;
+    if (isEditing || pendingTrashTrack || isPickerOpen || isPinEditorOpen || isMetadataOpen) return;
 
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
       event.preventDefault();
@@ -362,6 +399,34 @@
       isPickerOpen = true;
     }
   }
+
+  function buildSearchQuery(track: ResolvedTrackView): string {
+    return (
+      [track.artist, track.title].filter(Boolean).join(' ').trim() ||
+      track.filename.replace(/\.[^.]+$/, '')
+    );
+  }
+
+  async function handleCopySoundCloudSearch() {
+    if (!currentTrack) return;
+    const url = `https://soundcloud.com/search?q=${encodeURIComponent(buildSearchQuery(currentTrack))}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      lastActionFeedback = 'Copied SoundCloud search URL';
+    } catch {
+      lastActionFeedback = 'Clipboard unavailable';
+    }
+  }
+
+  const canLookupMetadata = $derived(
+    Boolean(
+      onSuggestMetadata &&
+      onSaveMetadata &&
+      onAddSourceLink &&
+      onRemoveSourceLink &&
+      onLookupMusicBrainz,
+    ),
+  );
 
   async function handleSavePinnedGenres(genreIds: string[]) {
     await onSetPinnedGenres(genreIds);
@@ -577,12 +642,37 @@
           />
         {/if}
         <div class="min-w-0 flex-1">
-          <h2 class="truncate text-lg font-semibold tracking-tight">
-            {trackDisplayTitle(currentTrack)}
-          </h2>
-          <p class="truncate text-sm text-neutral-600 dark:text-neutral-400">
-            {currentTrack.artist ?? 'Unknown artist'}
-          </p>
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <h2 class="truncate text-lg font-semibold tracking-tight">
+                {trackDisplayTitle(currentTrack)}
+              </h2>
+              <p class="truncate text-sm text-neutral-600 dark:text-neutral-400">
+                {currentTrack.artist ?? 'Unknown artist'}
+              </p>
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5" data-no-swipe="true">
+              <button
+                type="button"
+                onclick={() => void handleCopySoundCloudSearch()}
+                title="Copy SoundCloud search URL for this track"
+                class="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+              >
+                <Copy size={13} aria-hidden="true" />
+                SoundCloud
+              </button>
+              <button
+                type="button"
+                disabled={isBusy || !canLookupMetadata}
+                onclick={() => (isMetadataOpen = true)}
+                title="Look up this track on MusicBrainz"
+                class="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-200"
+              >
+                <MagnifyingGlass size={13} aria-hidden="true" />
+                MusicBrainz
+              </button>
+            </div>
+          </div>
           <p class="mt-1 text-xs text-neutral-500 tabular-nums dark:text-neutral-400">
             {currentTrack.format} · {formatDuration(currentTrack.durationSecs)} · Swipe card left or right
             for Later
@@ -741,6 +831,20 @@
     maxPins={MAX_PINNED_GENRES}
     onSave={handleSavePinnedGenres}
     onClose={() => (isPinEditorOpen = false)}
+  />
+{/if}
+
+{#if isMetadataOpen && currentTrack && onSuggestMetadata && onSaveMetadata && onAddSourceLink && onRemoveSourceLink && onLookupMusicBrainz}
+  <MetadataWorkbenchModal
+    track={currentTrack}
+    {isBusy}
+    autoLookupMusicBrainz={true}
+    {onSuggestMetadata}
+    {onSaveMetadata}
+    {onAddSourceLink}
+    {onRemoveSourceLink}
+    {onLookupMusicBrainz}
+    onClose={() => (isMetadataOpen = false)}
   />
 {/if}
 
