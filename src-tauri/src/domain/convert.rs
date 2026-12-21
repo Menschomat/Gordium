@@ -4,7 +4,6 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use lofty::config::WriteOptions;
 use lofty::prelude::{Accessor, ItemKey, TagExt, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{ItemValue, Tag, TagItem, TagType};
@@ -17,7 +16,10 @@ use symphonia::core::formats::probe::Hint;
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
-use super::audio::{is_id3_standard_format, read_track_metadata};
+use super::audio::{
+    is_id3_standard_format, read_track_metadata, relaxed_tag_parse_options,
+    relaxed_tag_write_options,
+};
 use super::model::{TrackAvailability, TrackRecord};
 use super::players;
 
@@ -788,7 +790,7 @@ fn copy_metadata_to_aiff(
     let mut genres: Vec<String> = fallback_genres.to_vec();
 
     if let Ok(probe) = Probe::open(source_path)
-        && let Ok(tagged) = probe.read()
+        && let Ok(tagged) = probe.options(relaxed_tag_parse_options(false)).read()
         && let Some(primary) = tagged.primary_tag().or_else(|| tagged.first_tag())
     {
         source_title = primary.title().map(|s| s.into_owned());
@@ -808,6 +810,7 @@ fn copy_metadata_to_aiff(
 
     let mut target = Probe::open(output_path)
         .map_err(|e| format!("Failed to reopen AIFF for tagging: {e}"))?
+        .options(relaxed_tag_parse_options(false))
         .read()
         .map_err(|e| format!("Failed to parse AIFF for tagging: {e}"))?;
 
@@ -848,7 +851,7 @@ fn copy_metadata_to_aiff(
         tag.push_picture(pic);
     }
 
-    tag.save_to_path(output_path, WriteOptions::default())
+    tag.save_to_path(output_path, relaxed_tag_write_options())
         .map_err(|e| format!("Failed to write ID3v2 tags to AIFF file: {e}"))?;
 
     Ok(genres)

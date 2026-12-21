@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use base64::Engine;
-use lofty::config::{ParseOptions, WriteOptions};
+use lofty::config::{ParseOptions, ParsingMode, WriteOptions};
 use lofty::prelude::{Accessor, AudioFile, ItemKey, TagExt, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{ItemValue, Tag, TagItem, TagType};
@@ -74,12 +74,24 @@ fn standard_tag_type_for_path(path: &Path) -> Result<TagType, String> {
     }
 }
 
+pub(crate) fn relaxed_tag_parse_options(read_properties: bool) -> ParseOptions {
+    ParseOptions::new()
+        .parsing_mode(ParsingMode::Relaxed)
+        .read_properties(read_properties)
+        .read_tags(true)
+}
+
+pub(crate) fn relaxed_tag_write_options() -> WriteOptions {
+    WriteOptions::new().parse_options(relaxed_tag_parse_options(false))
+}
+
 /// Replaces all embedded genre items on a standard tag-capable audio file in place.
 /// Passing an empty slice removes genre items cleanly.
 pub fn write_genre_tags_to_file(path: &Path, genres: &[String]) -> Result<(), String> {
     let tag_type = standard_tag_type_for_path(path)?;
     let mut tagged = Probe::open(path)
         .map_err(|e| format!("Failed to open audio file for tagging: {e}"))?
+        .options(relaxed_tag_parse_options(false))
         .read()
         .map_err(|e| format!("Failed to read audio tags: {e}"))?;
 
@@ -101,7 +113,7 @@ pub fn write_genre_tags_to_file(path: &Path, genres: &[String]) -> Result<(), St
         }
     }
 
-    tag.save_to_path(path, WriteOptions::default())
+    tag.save_to_path(path, relaxed_tag_write_options())
         .map_err(|e| format!("Failed to write genre tag to file: {e}"))?;
     Ok(())
 }
@@ -118,6 +130,7 @@ pub fn write_metadata_to_file(
     let tag_type = standard_tag_type_for_path(path)?;
     let mut tagged = Probe::open(path)
         .map_err(|e| format!("Failed to open audio file for tagging: {e}"))?
+        .options(relaxed_tag_parse_options(false))
         .read()
         .map_err(|e| format!("Failed to read audio tags: {e}"))?;
 
@@ -146,7 +159,7 @@ pub fn write_metadata_to_file(
         });
     }
 
-    tag.save_to_path(path, WriteOptions::default())
+    tag.save_to_path(path, relaxed_tag_write_options())
         .map_err(|e| format!("Failed to write metadata tags to file: {e}"))?;
     Ok(())
 }
@@ -485,7 +498,7 @@ pub fn read_track_metadata(path: &Path) -> ProbedTrackInfo {
     let mut tag_channels = None;
 
     if let Ok(probe) = Probe::open(path) {
-        let parse_opts = ParseOptions::new().read_properties(true).read_tags(true);
+        let parse_opts = relaxed_tag_parse_options(true);
         if let Ok(tagged) = probe.options(parse_opts).read() {
             if let Some(primary) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
                 title = non_empty_trimmed(primary.title().map(|s| s.into_owned()));
@@ -897,5 +910,49 @@ mod tests {
             (dur - 1.0).abs() < 0.1,
             "expected ~1.0s duration, got {dur}"
         );
+    }
+
+    #[test]
+    fn writes_genre_tag_to_mp3_with_nonstandard_tyer_frame() {
+        let dir = std::env::temp_dir().join("gordium-audio-tests");
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join(format!("nonstandard-tyer-{}.mp3", uuid::Uuid::new_v4()));
+
+        // ID3v2.3 TYER frame with duplicated null-separated year value.
+        let tyer_payload = b"\x002025\x002025\x00";
+        let mut id3_body = Vec::new();
+        id3_body.extend_from_slice(b"TYER");
+        id3_body.extend_from_slice(&(tyer_payload.len() as u32).to_be_bytes());
+        id3_body.extend_from_slice(&[0u8, 0u8]);
+        id3_body.extend_from_slice(tyer_payload);
+
+        let tag_size = id3_body.len() as u32;
+        let syncsafe = [
+            ((tag_size >> 21) & 0x7f) as u8,
+            ((tag_size >> 14) & 0x7f) as u8,
+            ((tag_size >> 7) & 0x7f) as u8,
+            (tag_size & 0x7f) as u8,
+        ];
+
+        let mut mp3 = Vec::new();
+        mp3.extend_from_slice(b"ID3\x03\x00\x00");
+        mp3.extend_from_slice(&syncsafe);
+        mp3.extend_from_slice(&id3_body);
+
+        // Two minimal MPEG-1 Layer III 320 kbps 48 kHz frames (960 bytes each).
+        for _ in 0..2 {
+            let mut frame = vec![0u8; 960];
+            frame[0..4].copy_from_slice(&[0xFF, 0xFB, 0xE4, 0x44]);
+            mp3.extend_from_slice(&frame);
+        }
+
+        fs::write(&path, &mp3).unwrap();
+
+        let write_result = write_genre_tags_to_file(&path, &["House".to_owned()]);
+        assert!(write_result.is_ok(), "write failed: {write_result:?}");
+
+        let info = read_track_metadata(&path);
+        let _ = fs::remove_file(&path);
+        assert_eq!(info.original_genres, vec!["House".to_owned()]);
     }
 }
