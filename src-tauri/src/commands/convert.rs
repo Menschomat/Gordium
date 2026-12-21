@@ -10,12 +10,17 @@ use crate::domain::store::LibraryStore;
 pub struct ConvertCancelFlag(pub Arc<AtomicBool>);
 
 #[tauri::command]
-pub fn preview_convert_tracks(
+pub async fn preview_convert_tracks(
     track_ids: Vec<String>,
     target_format: ConversionTargetFormat,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<ConversionPreview, String> {
-    store.preview_convert_tracks(&track_ids, target_format)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        store.preview_convert_tracks(&track_ids, target_format)
+    })
+    .await
+    .map_err(|e| format!("Preview conversion task failed: {e}"))?
 }
 
 #[tauri::command]

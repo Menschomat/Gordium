@@ -834,7 +834,10 @@ impl LibraryStore {
             {
                 let p = Path::new(&track.canonical_path);
                 if p.exists() {
-                    write_genre_tags_to_file(p, std::slice::from_ref(&cleaned))?;
+                    if let Err(err) = write_genre_tags_to_file(p, std::slice::from_ref(&cleaned)) {
+                        inner.state = before;
+                        return Err(err);
+                    }
                     track.original_genres = vec![cleaned.clone()];
                     track.source_tags_changed = false;
                 }
@@ -926,6 +929,14 @@ impl LibraryStore {
         target_id: &str,
     ) -> Result<ImpactPreview, String> {
         let inner = self.lock()?;
+        Self::preview_merge_genre_inner(&inner, source_id, target_id)
+    }
+
+    fn preview_merge_genre_inner(
+        inner: &StoreInner,
+        source_id: &str,
+        target_id: &str,
+    ) -> Result<ImpactPreview, String> {
         let source = inner
             .state
             .genres
@@ -1007,11 +1018,11 @@ impl LibraryStore {
         source_id: &str,
         target_id: &str,
     ) -> Result<WorkspaceSnapshot, String> {
-        let preview = self.preview_merge_genre(source_id, target_id)?;
+        let mut inner = self.lock()?;
+        let preview = Self::preview_merge_genre_inner(&inner, source_id, target_id)?;
         if !preview.conflict_warnings.is_empty() {
             return Err(preview.conflict_warnings.join(" "));
         }
-        let mut inner = self.lock()?;
         let before = inner.state.clone();
         let source_name = inner
             .state
@@ -1019,14 +1030,14 @@ impl LibraryStore {
             .iter()
             .find(|g| g.id == source_id)
             .map(|g| g.name.clone())
-            .unwrap_or_default();
+            .ok_or_else(|| "Source genre not found.".to_owned())?;
         let target_name = inner
             .state
             .genres
             .iter()
             .find(|g| g.id == target_id)
             .map(|g| g.name.clone())
-            .unwrap_or_default();
+            .ok_or_else(|| "Target genre not found.".to_owned())?;
 
         for track in &mut inner.state.tracks {
             if track.approved_genre_id.as_deref() == Some(source_id) {
@@ -1035,7 +1046,12 @@ impl LibraryStore {
                 {
                     let p = Path::new(&track.canonical_path);
                     if p.exists() {
-                        write_genre_tags_to_file(p, std::slice::from_ref(&target_name))?;
+                        if let Err(err) =
+                            write_genre_tags_to_file(p, std::slice::from_ref(&target_name))
+                        {
+                            inner.state = before;
+                            return Err(err);
+                        }
                         track.original_genres = vec![target_name.clone()];
                         track.source_tags_changed = false;
                     }
@@ -1078,6 +1094,14 @@ impl LibraryStore {
         reassign_to: Option<String>,
     ) -> Result<ImpactPreview, String> {
         let inner = self.lock()?;
+        Self::preview_delete_genre_inner(&inner, genre_id, reassign_to)
+    }
+
+    fn preview_delete_genre_inner(
+        inner: &StoreInner,
+        genre_id: &str,
+        reassign_to: Option<String>,
+    ) -> Result<ImpactPreview, String> {
         let genre = inner
             .state
             .genres
@@ -1189,11 +1213,11 @@ impl LibraryStore {
         genre_id: &str,
         reassign_to: Option<String>,
     ) -> Result<WorkspaceSnapshot, String> {
-        let preview = self.preview_delete_genre(genre_id, reassign_to.clone())?;
+        let mut inner = self.lock()?;
+        let preview = Self::preview_delete_genre_inner(&inner, genre_id, reassign_to.clone())?;
         if !preview.conflict_warnings.is_empty() {
             return Err(preview.conflict_warnings.join(" "));
         }
-        let mut inner = self.lock()?;
         let before = inner.state.clone();
         let (name, parent_id) = {
             let g = inner
@@ -1223,7 +1247,10 @@ impl LibraryStore {
                     let p = Path::new(&track.canonical_path);
                     if p.exists() {
                         let new_genres = reassign_name.clone().into_iter().collect::<Vec<_>>();
-                        write_genre_tags_to_file(p, &new_genres)?;
+                        if let Err(err) = write_genre_tags_to_file(p, &new_genres) {
+                            inner.state = before;
+                            return Err(err);
+                        }
                         track.original_genres = new_genres;
                         track.source_tags_changed = false;
                     }
@@ -1493,7 +1520,12 @@ impl LibraryStore {
             if selected.contains(track.id.as_str()) && is_id3_standard_format(&track.format) {
                 let p = Path::new(&track.canonical_path);
                 if track.availability == TrackAvailability::Available && p.exists() {
-                    write_genre_tags_to_file(p, std::slice::from_ref(&target_genre_name))?;
+                    if let Err(err) =
+                        write_genre_tags_to_file(p, std::slice::from_ref(&target_genre_name))
+                    {
+                        inner.state = before;
+                        return Err(err);
+                    }
                     track.original_genres = vec![target_genre_name.clone()];
                     track.source_tags_changed = false;
                 }
@@ -1885,13 +1917,16 @@ impl LibraryStore {
                     (Some(t), _) => Some(t.to_owned()),
                     _ => None,
                 };
-                write_metadata_to_file(
+                if let Err(err) = write_metadata_to_file(
                     p,
                     effective_title.as_deref(),
                     track.artist.as_deref(),
                     track.release_album.as_deref(),
                     track.year,
-                )?;
+                ) {
+                    inner.state = before;
+                    return Err(err);
+                }
             }
         }
 
@@ -1974,10 +2009,16 @@ impl LibraryStore {
         &self,
         player_id: &str,
     ) -> Result<Vec<super::players::TrackCompatibilityReport>, String> {
+        let profile = super::players::built_in_profiles()
+            .into_iter()
+            .find(|p| p.id == player_id)
+            .ok_or_else(|| format!("Unknown player profile: {player_id}"))?;
         let inner = self.lock()?;
         let mut reports = Vec::with_capacity(inner.state.tracks.len());
         for track in &inner.state.tracks {
-            reports.push(super::players::evaluate_track_for_player(track, player_id)?);
+            reports.push(super::players::evaluate_track_with_profile(
+                track, &profile,
+            )?);
         }
         Ok(reports)
     }

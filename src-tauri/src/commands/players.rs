@@ -20,7 +20,7 @@ pub fn evaluate_player_compatibility(
 }
 
 #[tauri::command]
-pub fn record_playback_report(
+pub async fn record_playback_report(
     track_id: String,
     player_id: String,
     status: PlaybackReportStatus,
@@ -29,5 +29,10 @@ pub fn record_playback_report(
     notes: Option<String>,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.record_playback_report(&track_id, &player_id, status, firmware, &date, notes)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        store.record_playback_report(&track_id, &player_id, status, firmware, &date, notes)
+    })
+    .await
+    .map_err(|e| format!("Record playback report task failed: {e}"))?
 }

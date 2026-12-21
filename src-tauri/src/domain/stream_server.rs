@@ -2,6 +2,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -9,6 +10,18 @@ use uuid::Uuid;
 
 use super::audio::content_type_for_path;
 use super::store::LibraryStore;
+
+const MAX_CONCURRENT_STREAMS: usize = 16;
+const MAX_HTTP_HEADERS: usize = 32;
+const MAX_HTTP_HEADER_BYTES: usize = 8192;
+
+struct StreamSlotGuard(Arc<AtomicUsize>);
+
+impl Drop for StreamSlotGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 pub struct AudioStreamServer {
     port: u16,
@@ -25,17 +38,26 @@ impl AudioStreamServer {
             .port();
         let token = Uuid::new_v4().to_string();
         let expected_token = token.clone();
+        let active_streams = Arc::new(AtomicUsize::new(0));
 
         thread::Builder::new()
             .name("gordium-audio-server".to_owned())
             .spawn(move || {
                 for stream in listener.incoming() {
-                    let Ok(stream) = stream else {
+                    let Ok(mut stream) = stream else {
                         continue;
                     };
+                    let current = active_streams.fetch_add(1, Ordering::AcqRel);
+                    if current >= MAX_CONCURRENT_STREAMS {
+                        active_streams.fetch_sub(1, Ordering::AcqRel);
+                        let _ = write_status(&mut stream, "503 Service Unavailable");
+                        continue;
+                    }
+                    let guard = StreamSlotGuard(Arc::clone(&active_streams));
                     let store = Arc::clone(&store);
                     let expected_token = expected_token.clone();
                     let _ = thread::spawn(move || {
+                        let _guard = guard;
                         let _ = handle_connection(stream, &store, &expected_token);
                     });
                 }
@@ -102,14 +124,28 @@ fn handle_connection(
     let raw_path = parts.next().unwrap_or("");
 
     let mut range_header: Option<String> = None;
+    let mut total_header_bytes = request_line.len();
+    if total_header_bytes > MAX_HTTP_HEADER_BYTES {
+        return write_status(&mut stream, "431 Request Header Fields Too Large");
+    }
+    let mut header_count = 0usize;
     loop {
         let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 {
+        let bytes_read = reader.read_line(&mut line)?;
+        if bytes_read == 0 {
             break;
+        }
+        total_header_bytes = total_header_bytes.saturating_add(bytes_read);
+        if total_header_bytes > MAX_HTTP_HEADER_BYTES {
+            return write_status(&mut stream, "431 Request Header Fields Too Large");
         }
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
             break;
+        }
+        header_count += 1;
+        if header_count > MAX_HTTP_HEADERS {
+            return write_status(&mut stream, "431 Request Header Fields Too Large");
         }
         if let Some((name, val)) = trimmed.split_once(':')
             && name.eq_ignore_ascii_case("range")

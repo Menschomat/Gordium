@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -318,6 +318,17 @@ fn u32_to_aiff_extended(sample_rate: u32) -> [u8; 10] {
     }
 }
 
+enum TranscodeError {
+    Canceled,
+    Failed(String),
+}
+
+impl From<String> for TranscodeError {
+    fn from(value: String) -> Self {
+        Self::Failed(value)
+    }
+}
+
 struct DecodedAudioMeta {
     sample_rate: u32,
     channels: u16,
@@ -328,7 +339,7 @@ fn transcode_to_aiff(
     source_path: &Path,
     temp_path: &Path,
     cancel_flag: &AtomicBool,
-) -> Result<DecodedAudioMeta, String> {
+) -> Result<DecodedAudioMeta, TranscodeError> {
     let file = File::open(source_path).map_err(|e| format!("Unable to open source file: {e}"))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -363,13 +374,20 @@ fn transcode_to_aiff(
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| format!("Unable to initialize decoder: {e}"))?;
 
-    let mut pcm_bytes: Vec<u8> = Vec::new();
+    let out_file = File::create(temp_path)
+        .map_err(|e| format!("Failed to create temporary AIFF file: {e}"))?;
+    let mut out = BufWriter::new(out_file);
+    // Reserve the 54-byte AIFF header (FORM + AIFF + COMM + SSND prefix) and patch it at EOF.
+    out.write_all(&[0u8; 54])
+        .map_err(|e| format!("Failed to initialize temporary AIFF file: {e}"))?;
+
+    let mut sound_data_bytes: u64 = 0;
     let mut total_frames: u64 = 0;
     let mut sample_buf: Option<SampleBuffer<i16>> = None;
 
     loop {
         if cancel_flag.load(Ordering::Relaxed) {
-            return Err("__CANCELED__".to_owned());
+            return Err(TranscodeError::Canceled);
         }
         let packet = match format.next_packet() {
             Ok(packet) => packet,
@@ -382,7 +400,7 @@ fn transcode_to_aiff(
                 decoder.reset();
                 continue;
             }
-            Err(err) => return Err(format!("Decode error: {err}")),
+            Err(err) => return Err(TranscodeError::Failed(format!("Decode error: {err}"))),
         };
         if packet.track_id() != track_id {
             continue;
@@ -390,7 +408,11 @@ fn transcode_to_aiff(
         let decoded = match decoder.decode(&packet) {
             Ok(buf) => buf,
             Err(SymphoniaError::DecodeError(_)) => continue,
-            Err(err) => return Err(format!("Audio decode failed: {err}")),
+            Err(err) => {
+                return Err(TranscodeError::Failed(format!(
+                    "Audio decode failed: {err}"
+                )));
+            }
         };
         let spec = *decoded.spec();
         if channels == 0 {
@@ -407,50 +429,65 @@ fn transcode_to_aiff(
         }
         buf.copy_interleaved_ref(decoded);
         for &sample in buf.samples() {
-            pcm_bytes.extend_from_slice(&sample.to_be_bytes());
+            out.write_all(&sample.to_be_bytes())
+                .map_err(|e| format!("Failed to write AIFF audio data: {e}"))?;
         }
+        sound_data_bytes = sound_data_bytes.saturating_add((buf.samples().len() as u64) * 2);
         total_frames += frames as u64;
     }
 
     if total_frames == 0 || channels == 0 {
-        return Err("Source file decoded zero audio frames.".to_owned());
+        return Err(TranscodeError::Failed(
+            "Source file decoded zero audio frames.".to_owned(),
+        ));
     }
 
-    let sound_data_bytes = pcm_bytes.len() as u32;
+    let sound_data_u32 = u32::try_from(sound_data_bytes).map_err(|_| {
+        TranscodeError::Failed("Decoded audio exceeds the 4 GB AIFF container limit.".to_owned())
+    })?;
+    let total_frames_u32 = u32::try_from(total_frames).map_err(|_| {
+        TranscodeError::Failed("Decoded frame count exceeds the AIFF container limit.".to_owned())
+    })?;
     let comm_chunk_size = 18u32;
-    let ssnd_chunk_size = 8u32.saturating_add(sound_data_bytes);
-    let pad = if sound_data_bytes % 2 == 1 {
-        1u32
-    } else {
-        0u32
-    };
-    let form_size = 4 + (8 + comm_chunk_size) + (8 + ssnd_chunk_size + pad);
+    let ssnd_chunk_size = 8u32.checked_add(sound_data_u32).ok_or_else(|| {
+        TranscodeError::Failed("Decoded audio exceeds the 4 GB AIFF container limit.".to_owned())
+    })?;
+    let pad = u32::from(sound_data_u32 % 2 == 1);
+    let form_size = 4u32
+        .checked_add(8 + comm_chunk_size)
+        .and_then(|v| v.checked_add(8 + ssnd_chunk_size + pad))
+        .ok_or_else(|| {
+            TranscodeError::Failed(
+                "Decoded audio exceeds the 4 GB AIFF container limit.".to_owned(),
+            )
+        })?;
 
-    let mut out = File::create(temp_path)
-        .map_err(|e| format!("Failed to create temporary AIFF file: {e}"))?;
-    out.write_all(b"FORM")
-        .and_then(|_| out.write_all(&form_size.to_be_bytes()))
-        .and_then(|_| out.write_all(b"AIFF"))
-        .and_then(|_| out.write_all(b"COMM"))
-        .and_then(|_| out.write_all(&comm_chunk_size.to_be_bytes()))
-        .and_then(|_| out.write_all(&channels.to_be_bytes()))
-        .and_then(|_| out.write_all(&(total_frames as u32).to_be_bytes()))
-        .and_then(|_| out.write_all(&16u16.to_be_bytes()))
-        .and_then(|_| out.write_all(&u32_to_aiff_extended(sample_rate)))
-        .and_then(|_| out.write_all(b"SSND"))
-        .and_then(|_| out.write_all(&ssnd_chunk_size.to_be_bytes()))
-        .and_then(|_| out.write_all(&0u32.to_be_bytes()))
-        .and_then(|_| out.write_all(&0u32.to_be_bytes()))
-        .and_then(|_| out.write_all(&pcm_bytes))
-        .and_then(|_| {
-            if pad == 1 {
-                out.write_all(&[0u8])
-            } else {
-                Ok(())
-            }
-        })
-        .and_then(|_| out.flush())
-        .map_err(|e| format!("Failed to write AIFF output: {e}"))?;
+    if pad == 1 {
+        out.write_all(&[0u8])
+            .map_err(|e| format!("Failed to write AIFF pad byte: {e}"))?;
+    }
+    out.flush()
+        .map_err(|e| format!("Failed to flush AIFF output: {e}"))?;
+    let mut out_file = out
+        .into_inner()
+        .map_err(|e| format!("Failed to finalize AIFF output buffer: {e}"))?;
+    out_file
+        .seek(SeekFrom::Start(0))
+        .and_then(|_| out_file.write_all(b"FORM"))
+        .and_then(|_| out_file.write_all(&form_size.to_be_bytes()))
+        .and_then(|_| out_file.write_all(b"AIFF"))
+        .and_then(|_| out_file.write_all(b"COMM"))
+        .and_then(|_| out_file.write_all(&comm_chunk_size.to_be_bytes()))
+        .and_then(|_| out_file.write_all(&channels.to_be_bytes()))
+        .and_then(|_| out_file.write_all(&total_frames_u32.to_be_bytes()))
+        .and_then(|_| out_file.write_all(&16u16.to_be_bytes()))
+        .and_then(|_| out_file.write_all(&u32_to_aiff_extended(sample_rate)))
+        .and_then(|_| out_file.write_all(b"SSND"))
+        .and_then(|_| out_file.write_all(&ssnd_chunk_size.to_be_bytes()))
+        .and_then(|_| out_file.write_all(&0u32.to_be_bytes()))
+        .and_then(|_| out_file.write_all(&0u32.to_be_bytes()))
+        .and_then(|_| out_file.flush())
+        .map_err(|e| format!("Failed to write AIFF header: {e}"))?;
 
     Ok(DecodedAudioMeta {
         sample_rate,
@@ -606,7 +643,7 @@ pub fn execute_in_place_conversion(
 
                 let meta = match transcode_to_aiff(source_path, &temp_path, cancel_flag) {
                     Ok(m) => m,
-                    Err(err) if err == "__CANCELED__" => {
+                    Err(TranscodeError::Canceled) => {
                         let _ = fs::remove_file(&temp_path);
                         was_canceled = true;
                         canceled_count += 1;
@@ -625,7 +662,7 @@ pub fn execute_in_place_conversion(
                         });
                         continue;
                     }
-                    Err(err) => {
+                    Err(TranscodeError::Failed(err)) => {
                         let _ = fs::remove_file(&temp_path);
                         failed_count += 1;
                         items.push(ConversionItemResult {

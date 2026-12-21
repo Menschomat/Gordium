@@ -34,11 +34,14 @@ pub fn preview_remove_root(
 }
 
 #[tauri::command]
-pub fn remove_root(
+pub async fn remove_root(
     root_id: String,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.remove_root(&root_id)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.remove_root(&root_id))
+        .await
+        .map_err(|e| format!("Remove folder task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -63,6 +66,9 @@ pub async fn retry_track_availability(
 }
 
 #[tauri::command]
-pub fn undo_last_action(store: State<'_, Arc<LibraryStore>>) -> Result<UndoResult, String> {
-    store.undo()
+pub async fn undo_last_action(store: State<'_, Arc<LibraryStore>>) -> Result<UndoResult, String> {
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.undo())
+        .await
+        .map_err(|e| format!("Undo task failed: {e}"))?
 }

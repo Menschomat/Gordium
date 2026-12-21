@@ -8,38 +8,52 @@ use crate::domain::model::{
 use crate::domain::store::LibraryStore;
 
 #[tauri::command]
-pub fn seed_example_genres(
+pub async fn seed_example_genres(
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.seed_example_genres()
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.seed_example_genres())
+        .await
+        .map_err(|e| format!("Seed genres task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn create_genre(
+pub async fn create_genre(
     name: String,
     parent_id: Option<String>,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<(GenreNode, WorkspaceSnapshot), String> {
-    store.create_genre(&name, parent_id)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.create_genre(&name, parent_id))
+        .await
+        .map_err(|e| format!("Create genre task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn rename_genre(
+pub async fn rename_genre(
     genre_id: String,
     new_name: String,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.rename_genre(&genre_id, &new_name)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.rename_genre(&genre_id, &new_name))
+        .await
+        .map_err(|e| format!("Rename genre task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn move_genre(
+pub async fn move_genre(
     genre_id: String,
     new_parent_id: Option<String>,
     new_index: Option<usize>,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.move_genre(&genre_id, new_parent_id, new_index)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        store.move_genre(&genre_id, new_parent_id, new_index)
+    })
+    .await
+    .map_err(|e| format!("Move genre task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -52,12 +66,15 @@ pub fn preview_merge_genre(
 }
 
 #[tauri::command]
-pub fn merge_genre(
+pub async fn merge_genre(
     source_id: String,
     target_id: String,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.merge_genre(&source_id, &target_id)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.merge_genre(&source_id, &target_id))
+        .await
+        .map_err(|e| format!("Merge genre task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -70,12 +87,15 @@ pub fn preview_delete_genre(
 }
 
 #[tauri::command]
-pub fn delete_genre(
+pub async fn delete_genre(
     genre_id: String,
     reassign_to: Option<String>,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.delete_genre(&genre_id, reassign_to)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.delete_genre(&genre_id, reassign_to))
+        .await
+        .map_err(|e| format!("Delete genre task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -87,38 +107,54 @@ pub fn preview_resolution(
 }
 
 #[tauri::command]
-pub fn apply_resolution(
+pub async fn apply_resolution(
     request: ResolutionRequest,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.apply_resolution(request)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.apply_resolution(request))
+        .await
+        .map_err(|e| format!("Apply resolution task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn create_rule(
+pub async fn create_rule(
     source_value: String,
     target_genre_id: String,
     kind: RuleKind,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.create_rule(&source_value, &target_genre_id, kind)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        store.create_rule(&source_value, &target_genre_id, kind)
+    })
+    .await
+    .map_err(|e| format!("Create rule task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn update_rule(
+pub async fn update_rule(
     rule_id: String,
     source_value: String,
     target_genre_id: String,
     kind: RuleKind,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.update_rule(&rule_id, &source_value, &target_genre_id, kind)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        store.update_rule(&rule_id, &source_value, &target_genre_id, kind)
+    })
+    .await
+    .map_err(|e| format!("Update rule task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn delete_rule(
+pub async fn delete_rule(
     rule_id: String,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.delete_rule(&rule_id)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.delete_rule(&rule_id))
+        .await
+        .map_err(|e| format!("Delete rule task failed: {e}"))?
 }

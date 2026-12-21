@@ -187,17 +187,24 @@ fn format_rates_list(rates: &[u32]) -> String {
         .join(", ")
 }
 
+#[cfg(test)]
 pub fn evaluate_track_for_player(
     track: &TrackRecord,
     profile_id: &str,
 ) -> Result<TrackCompatibilityReport, String> {
-    let profiles = built_in_profiles();
-    let profile = profiles
+    let profile = built_in_profiles()
         .into_iter()
         .find(|p| p.id == profile_id)
         .ok_or_else(|| format!("Unknown player profile: {profile_id}"))?;
-    let limits = limits_for_profile(profile_id)
-        .ok_or_else(|| format!("No rules configured for player: {profile_id}"))?;
+    evaluate_track_with_profile(track, &profile)
+}
+
+pub fn evaluate_track_with_profile(
+    track: &TrackRecord,
+    profile: &PlayerProfile,
+) -> Result<TrackCompatibilityReport, String> {
+    let limits = limits_for_profile(&profile.id)
+        .ok_or_else(|| format!("No rules configured for player: {}", profile.id))?;
 
     let mut checks = Vec::new();
     let container = track
@@ -414,12 +421,12 @@ pub fn evaluate_track_for_player(
 
     Ok(TrackCompatibilityReport {
         track_id: track.id.clone(),
-        player_id: profile.id,
+        player_id: profile.id.clone(),
         verdict,
         summary,
         checks,
-        source_title: profile.source_title,
-        source_url: profile.source_url,
-        checked_date: profile.checked_date,
+        source_title: profile.source_title.clone(),
+        source_url: profile.source_url.clone(),
+        checked_date: profile.checked_date.clone(),
     })
 }

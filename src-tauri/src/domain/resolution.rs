@@ -48,10 +48,80 @@ fn suggest_parent_ids(raw_values: &[String], genres: &[GenreNode]) -> Vec<String
     matches.into_iter().map(|(_, id)| id).take(5).collect()
 }
 
+struct ResolutionIndex<'a> {
+    genres: &'a [GenreNode],
+    genre_ids: HashSet<&'a str>,
+    canonical_by_norm: HashMap<String, Vec<&'a GenreNode>>,
+    rules_by_norm: HashMap<String, Vec<&'a GenreRule>>,
+    children_by_parent: HashMap<Option<&'a str>, Vec<&'a str>>,
+}
+
+impl<'a> ResolutionIndex<'a> {
+    fn new(genres: &'a [GenreNode], rules: &'a [GenreRule]) -> Self {
+        let genre_ids: HashSet<&'a str> = genres.iter().map(|g| g.id.as_str()).collect();
+        let mut canonical_by_norm: HashMap<String, Vec<&'a GenreNode>> = HashMap::new();
+        let mut children_by_parent: HashMap<Option<&'a str>, Vec<&'a str>> = HashMap::new();
+        for genre in genres {
+            canonical_by_norm
+                .entry(normalize_label(&genre.name))
+                .or_default()
+                .push(genre);
+            let parent = genre
+                .parent_id
+                .as_deref()
+                .filter(|pid| genre_ids.contains(pid));
+            children_by_parent
+                .entry(parent)
+                .or_default()
+                .push(genre.id.as_str());
+        }
+        let mut rules_by_norm: HashMap<String, Vec<&'a GenreRule>> = HashMap::new();
+        for rule in rules {
+            if genre_ids.contains(rule.target_genre_id.as_str()) {
+                rules_by_norm
+                    .entry(rule.normalized_source.clone())
+                    .or_default()
+                    .push(rule);
+            }
+        }
+        Self {
+            genres,
+            genre_ids,
+            canonical_by_norm,
+            rules_by_norm,
+            children_by_parent,
+        }
+    }
+
+    fn inclusive_count(&self, root_id: &str, direct_counts: &HashMap<String, usize>) -> usize {
+        let mut total = 0usize;
+        let mut visited: HashSet<&str> = HashSet::new();
+        let mut stack = vec![root_id];
+        while let Some(cur) = stack.pop() {
+            if !visited.insert(cur) {
+                continue;
+            }
+            total += direct_counts.get(cur).copied().unwrap_or(0);
+            if let Some(children) = self.children_by_parent.get(&Some(cur)) {
+                stack.extend(children.iter().copied());
+            }
+        }
+        total
+    }
+}
+
 pub fn resolve_track(
     track: &TrackRecord,
     genres: &[GenreNode],
     rules: &[GenreRule],
+) -> EffectiveResolution {
+    let index = ResolutionIndex::new(genres, rules);
+    resolve_track_with_index(track, &index)
+}
+
+fn resolve_track_with_index(
+    track: &TrackRecord,
+    index: &ResolutionIndex<'_>,
 ) -> EffectiveResolution {
     // 0. Non-ID3-standard formats (e.g. WAV) are locked out of genre matching/assignment
     // until converted to a standard format (default AIFF). Non-standard embedded tags are
@@ -72,11 +142,9 @@ pub fn resolve_track(
         };
     }
 
-    let genre_ids: HashSet<&str> = genres.iter().map(|g| g.id.as_str()).collect();
-
     // 1. Approved per-track choice always wins.
     if let Some(approved_id) = track.approved_genre_id.as_deref()
-        && genre_ids.contains(approved_id)
+        && index.genre_ids.contains(approved_id)
     {
         return EffectiveResolution::Approved {
             genre_id: approved_id.to_owned(),
@@ -96,24 +164,8 @@ pub fn resolve_track(
         return EffectiveResolution::Missing;
     }
 
-    // Build lookup maps.
-    let mut canonical_by_norm: HashMap<String, Vec<&GenreNode>> = HashMap::new();
-    for genre in genres {
-        canonical_by_norm
-            .entry(normalize_label(&genre.name))
-            .or_default()
-            .push(genre);
-    }
-
-    let mut rules_by_norm: HashMap<String, Vec<&GenreRule>> = HashMap::new();
-    for rule in rules {
-        if genre_ids.contains(rule.target_genre_id.as_str()) {
-            rules_by_norm
-                .entry(rule.normalized_source.clone())
-                .or_default()
-                .push(rule);
-        }
-    }
+    let canonical_by_norm = &index.canonical_by_norm;
+    let rules_by_norm = &index.rules_by_norm;
 
     let mut matched_targets: BTreeMap<String, MatchVia> = BTreeMap::new();
     let mut unrecognized: Vec<String> = Vec::new();
@@ -190,7 +242,7 @@ pub fn resolve_track(
     }
 
     if !unrecognized.is_empty() {
-        let suggested = suggest_parent_ids(&unrecognized, genres);
+        let suggested = suggest_parent_ids(&unrecognized, index.genres);
         return EffectiveResolution::Unrecognized {
             raw_values: non_empty_raw,
             unrecognized_values: unrecognized,
@@ -296,6 +348,7 @@ pub fn compute_workspace_views(
     }
 
     let mut groups: BTreeMap<String, GroupBuilder> = BTreeMap::new();
+    let index = ResolutionIndex::new(genres, rules);
 
     for track in tracks {
         match track.availability {
@@ -304,7 +357,7 @@ pub fn compute_workspace_views(
             TrackAvailability::Available => {}
         }
 
-        let resolution = resolve_track(track, genres, rules);
+        let resolution = resolve_track_with_index(track, &index);
         match &resolution {
             EffectiveResolution::Approved { genre_id }
             | EffectiveResolution::Matched { genre_id, .. } => {
@@ -441,15 +494,7 @@ pub fn compute_workspace_views(
     let mut genre_views: Vec<GenreView> = genres
         .iter()
         .map(|g| {
-            let subtree = collect_descendant_ids(&g.id, genres);
-            let inclusive_count = resolved_tracks
-                .iter()
-                .filter(|t| {
-                    t.resolution
-                        .resolved_genre_id()
-                        .is_some_and(|gid| subtree.contains(gid))
-                })
-                .count();
+            let inclusive_count = index.inclusive_count(&g.id, &direct_counts);
             GenreView {
                 id: g.id.clone(),
                 name: g.name.clone(),

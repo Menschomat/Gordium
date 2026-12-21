@@ -23,16 +23,19 @@ pub fn suggest_track_metadata(
 }
 
 #[tauri::command]
-pub fn update_track_metadata(
+pub async fn update_track_metadata(
     track_id: String,
     update: TrackMetadataUpdate,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.update_track_metadata(&track_id, update)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.update_track_metadata(&track_id, update))
+        .await
+        .map_err(|e| format!("Update track metadata task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn add_track_source_link(
+pub async fn add_track_source_link(
     track_id: String,
     provider: String,
     url: String,
@@ -40,16 +43,26 @@ pub fn add_track_source_link(
     label: Option<String>,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.add_track_source_link(&track_id, &provider, &url, kind, label)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        store.add_track_source_link(&track_id, &provider, &url, kind, label)
+    })
+    .await
+    .map_err(|e| format!("Add source link task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn remove_track_source_link(
+pub async fn remove_track_source_link(
     track_id: String,
     link_id: String,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.remove_track_source_link(&track_id, &link_id)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        store.remove_track_source_link(&track_id, &link_id)
+    })
+    .await
+    .map_err(|e| format!("Remove source link task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -92,9 +105,12 @@ pub fn cancel_musicbrainz_lookup(cancel: State<'_, MbCancelFlag>) {
 }
 
 #[tauri::command]
-pub fn batch_apply_musicbrainz(
+pub async fn batch_apply_musicbrainz(
     entries: Vec<BatchApplyCandidate>,
     store: State<'_, Arc<LibraryStore>>,
 ) -> Result<WorkspaceSnapshot, String> {
-    store.batch_apply_musicbrainz(entries)
+    let store = Arc::clone(store.inner());
+    tauri::async_runtime::spawn_blocking(move || store.batch_apply_musicbrainz(entries))
+        .await
+        .map_err(|e| format!("Apply MusicBrainz matches task failed: {e}"))?
 }
