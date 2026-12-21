@@ -27,15 +27,19 @@
 
   let { settings, isBusy, onScan, onApplyPull, onExportXml, onOpenSettings }: Props = $props();
 
+  const TAG_FIELDS = ['genre', 'title', 'artist', 'album', 'year', 'bpm', 'key', 'label'] as const;
+
   let subTab = $state<'pull' | 'push'>('pull');
+  let pullTagFilter = $state<string>('all');
   let pushFilter = $state<'all' | 'relinks' | 'tags' | 'new'>('all');
+  let pushTagFilter = $state<string>('all');
   let scanReport = $state<RekordboxScanReport | null>(null);
   let lastExport = $state<RekordboxExportReport | null>(null);
   let blanksOnly = $state(true);
   let hasAutoScanned = false;
   const selectedIds = new SvelteSet<string>();
 
-  const pullableTracks = $derived(
+  const basePullTracks = $derived(
     (scanReport?.diffTracks ?? [])
       .map((t) => ({
         ...t,
@@ -46,7 +50,36 @@
       .filter((t) => t.pullDiffs.length > 0),
   );
 
+  const pullTagCounts = $derived(
+    TAG_FIELDS.map((field) => ({
+      field,
+      label: fieldLabel(field),
+      count: basePullTracks.filter((t) => t.pullDiffs.some((d) => d.field === field)).length,
+    })).filter((entry) => entry.count > 0),
+  );
+
+  const effectivePullTagFilter = $derived(
+    pullTagFilter === 'all' || pullTagCounts.some((t) => t.field === pullTagFilter)
+      ? pullTagFilter
+      : 'all',
+  );
+
+  const pullableTracks = $derived(
+    effectivePullTagFilter === 'all'
+      ? basePullTracks
+      : basePullTracks
+          .map((t) => ({
+            ...t,
+            pullDiffs: t.pullDiffs.filter((d) => d.field === effectivePullTagFilter),
+          }))
+          .filter((t) => t.pullDiffs.length > 0),
+  );
+
   const unlockedPullTracks = $derived(pullableTracks.filter((t) => !t.id3Locked));
+
+  const selectedPullCount = $derived(
+    unlockedPullTracks.filter((t) => selectedIds.has(t.trackId)).length,
+  );
 
   const outgoingMatchedTracks = $derived(
     (scanReport?.diffTracks ?? [])
@@ -67,7 +100,7 @@
 
   const outgoingNewTracks = $derived(scanReport?.gordiumOnlyTracks ?? []);
 
-  const filteredOutgoingMatched = $derived(
+  const pushBaseMatched = $derived(
     pushFilter === 'new'
       ? []
       : outgoingMatchedTracks.filter((t) => {
@@ -77,8 +110,37 @@
         }),
   );
 
+  const pushTagCounts = $derived(
+    TAG_FIELDS.map((field) => ({
+      field,
+      label: fieldLabel(field),
+      count: pushBaseMatched.filter((t) => t.pushDiffs.some((d) => d.field === field)).length,
+    })).filter((entry) => entry.count > 0),
+  );
+
+  const effectivePushTagFilter = $derived(
+    pushFilter === 'new'
+      ? 'all'
+      : pushTagFilter === 'all' || pushTagCounts.some((t) => t.field === pushTagFilter)
+        ? pushTagFilter
+        : 'all',
+  );
+
+  const filteredOutgoingMatched = $derived(
+    effectivePushTagFilter === 'all'
+      ? pushBaseMatched
+      : pushBaseMatched
+          .map((t) => ({
+            ...t,
+            pushDiffs: t.pushDiffs.filter((d) => d.field === effectivePushTagFilter),
+          }))
+          .filter((t) => t.pushDiffs.length > 0),
+  );
+
   const filteredOutgoingNew = $derived(
-    pushFilter === 'all' || pushFilter === 'new' ? outgoingNewTracks : [],
+    (pushFilter === 'all' || pushFilter === 'new') && effectivePushTagFilter === 'all'
+      ? outgoingNewTracks
+      : [],
   );
 
   async function runScan() {
@@ -109,6 +171,11 @@
     for (const t of unlockedPullTracks) {
       selectedIds.add(t.trackId);
     }
+  }
+
+  function selectPullTagFilter(field: string) {
+    pullTagFilter = field;
+    selectedIds.clear();
   }
 
   function clearSelection() {
@@ -275,19 +342,22 @@
       {#if subTab === 'pull' && scanReport}
         <BulkActionBar
           label="Pull to Audio Files"
-          sublabel={selectedIds.size > 0
-            ? `${selectedIds.size} selected`
+          sublabel={selectedPullCount > 0
+            ? `${selectedPullCount} selected`
             : `${unlockedPullTracks.length} ready`}
-          selectedCount={selectedIds.size}
+          selectedCount={selectedPullCount}
           totalCount={unlockedPullTracks.length}
           onSelectAll={selectAllUnlocked}
           onClearSelection={clearSelection}
           actions={[
             {
               id: 'apply-pull',
-              label: `Apply to audio files (${selectedIds.size})`,
+              label:
+                effectivePullTagFilter === 'all'
+                  ? `Apply to audio files (${selectedPullCount})`
+                  : `Apply ${fieldLabel(effectivePullTagFilter)} to audio files (${selectedPullCount})`,
               tone: 'primary',
-              disabled: isBusy || selectedIds.size === 0,
+              disabled: isBusy || selectedPullCount === 0,
               onclick: () => void handlePullSelected(),
             },
           ]}
@@ -296,7 +366,12 @@
             <label
               class="inline-flex cursor-pointer items-center gap-1.5 text-neutral-600 dark:text-neutral-300"
             >
-              <input type="checkbox" bind:checked={blanksOnly} class="accent-amber-600" />
+              <input
+                type="checkbox"
+                bind:checked={blanksOnly}
+                onchange={() => selectedIds.clear()}
+                class="accent-amber-600"
+              />
               <span>Fill blanks only</span>
             </label>
           {/snippet}
@@ -306,89 +381,129 @@
 
     {#if subTab === 'pull'}
       <div
-        class="min-h-0 flex-1 overflow-y-auto rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900"
+        class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900"
       >
-        {#if !scanReport}
-          <div class="flex h-48 items-center justify-center text-xs text-neutral-500">
-            Click <strong>Reload XML</strong> to compare your Rekordbox collection with Gordium.
-          </div>
-        {:else if pullableTracks.length === 0}
+        {#if scanReport && pullTagCounts.length > 0}
           <div
-            class="flex h-48 flex-col items-center justify-center gap-1 text-xs text-neutral-500"
+            class="flex flex-wrap items-center gap-1.5 border-b border-neutral-200 px-4 py-2 text-xs dark:border-neutral-800"
           >
-            <p class="font-medium text-neutral-800 dark:text-neutral-200">
-              {blanksOnly
-                ? 'No blank fields to fill from Rekordbox'
-                : 'No pullable tags from Rekordbox'}
-            </p>
-            <p>
-              {blanksOnly
-                ? 'Uncheck "Fill blanks only" to include fields where Rekordbox differs from Gordium.'
-                : `${scanReport.matchedCount} matched tracks checked against ${pathBasename(scanReport.xmlPath)}.`}
-            </p>
-          </div>
-        {:else}
-          <ul class="divide-y divide-neutral-200 text-xs dark:divide-neutral-800">
-            {#each pullableTracks as track (track.trackId)}
-              <li class="flex items-start gap-3 px-4 py-3">
-                <input
-                  type="checkbox"
-                  checked={selectedIds.has(track.trackId)}
-                  disabled={track.id3Locked}
-                  aria-label={`Select ${track.filename}`}
-                  onchange={() => toggleTrack(track.trackId)}
-                  class="mt-1 accent-amber-600"
-                />
-                <div class="min-w-0 flex-1 space-y-1.5">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
-                      {track.filename}
-                    </span>
-                    <span
-                      class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
-                    >
-                      {track.format}
-                    </span>
-                    {#if track.convertedFromFormat}
-                      <span
-                        title={`Rekordbox points to the old ${track.convertedFromFormat} file; exporting XML will relink cues & playlists to this ${track.format} file.`}
-                        class="rounded bg-sky-500/15 px-1.5 py-0.5 text-2xs font-medium text-sky-800 dark:text-sky-200"
-                      >
-                        {track.convertedFromFormat} → {track.format}
-                      </span>
-                    {/if}
-                    {#if track.id3Locked}
-                      <span
-                        class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-2xs font-medium text-amber-800 dark:text-amber-200"
-                      >
-                        <LockSimple size={11} aria-hidden="true" />
-                        Locked (convert to AIFF)
-                      </span>
-                    {/if}
-                  </div>
-                  <div class="flex flex-wrap gap-1.5">
-                    {#each track.pullDiffs as diff (diff.field)}
-                      <span
-                        class="inline-flex max-w-full items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-2xs dark:border-neutral-700 dark:bg-neutral-800/70"
-                      >
-                        <strong class="text-neutral-500 dark:text-neutral-400">
-                          {fieldLabel(diff.field)}:
-                        </strong>
-                        <span class="truncate text-neutral-600 line-through dark:text-neutral-400">
-                          {diff.gordiumValue ?? 'Empty'}
-                        </span>
-                        <span aria-hidden="true">→</span>
-                        <span class="truncate font-medium text-emerald-700 dark:text-emerald-300">
-                          {diff.rekordboxValue}
-                        </span>
-                      </span>
-                    {/each}
-                  </div>
-                </div>
-              </li>
+            <span class="mr-1 text-2xs font-medium text-neutral-500 dark:text-neutral-400">
+              Tag
+            </span>
+            <button
+              type="button"
+              aria-pressed={effectivePullTagFilter === 'all'}
+              onclick={() => selectPullTagFilter('all')}
+              class={`rounded-full px-2.5 py-0.5 text-2xs font-medium tabular-nums ${
+                effectivePullTagFilter === 'all'
+                  ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
+                  : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300'
+              }`}
+            >
+              All tags ({basePullTracks.length})
+            </button>
+            {#each pullTagCounts as entry (entry.field)}
+              <button
+                type="button"
+                aria-pressed={effectivePullTagFilter === entry.field}
+                onclick={() => selectPullTagFilter(entry.field)}
+                class={`rounded-full px-2.5 py-0.5 text-2xs font-medium tabular-nums ${
+                  effectivePullTagFilter === entry.field
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300'
+                }`}
+              >
+                {entry.label} ({entry.count})
+              </button>
             {/each}
-          </ul>
+          </div>
         {/if}
+
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          {#if !scanReport}
+            <div class="flex h-48 items-center justify-center text-xs text-neutral-500">
+              Click <strong>Reload XML</strong> to compare your Rekordbox collection with Gordium.
+            </div>
+          {:else if pullableTracks.length === 0}
+            <div
+              class="flex h-48 flex-col items-center justify-center gap-1 text-xs text-neutral-500"
+            >
+              <p class="font-medium text-neutral-800 dark:text-neutral-200">
+                {blanksOnly
+                  ? 'No blank fields to fill from Rekordbox'
+                  : 'No pullable tags from Rekordbox'}
+              </p>
+              <p>
+                {blanksOnly
+                  ? 'Uncheck "Fill blanks only" to include fields where Rekordbox differs from Gordium.'
+                  : `${scanReport.matchedCount} matched tracks checked against ${pathBasename(scanReport.xmlPath)}.`}
+              </p>
+            </div>
+          {:else}
+            <ul class="divide-y divide-neutral-200 text-xs dark:divide-neutral-800">
+              {#each pullableTracks as track (track.trackId)}
+                <li class="flex items-start gap-3 px-4 py-3">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.has(track.trackId)}
+                    disabled={track.id3Locked}
+                    aria-label={`Select ${track.filename}`}
+                    onchange={() => toggleTrack(track.trackId)}
+                    class="mt-1 accent-amber-600"
+                  />
+                  <div class="min-w-0 flex-1 space-y-1.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
+                        {track.filename}
+                      </span>
+                      <span
+                        class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+                      >
+                        {track.format}
+                      </span>
+                      {#if track.convertedFromFormat}
+                        <span
+                          title={`Rekordbox points to the old ${track.convertedFromFormat} file; exporting XML will relink cues & playlists to this ${track.format} file.`}
+                          class="rounded bg-sky-500/15 px-1.5 py-0.5 text-2xs font-medium text-sky-800 dark:text-sky-200"
+                        >
+                          {track.convertedFromFormat} → {track.format}
+                        </span>
+                      {/if}
+                      {#if track.id3Locked}
+                        <span
+                          class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-2xs font-medium text-amber-800 dark:text-amber-200"
+                        >
+                          <LockSimple size={11} aria-hidden="true" />
+                          Locked (convert to AIFF)
+                        </span>
+                      {/if}
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                      {#each track.pullDiffs as diff (diff.field)}
+                        <span
+                          class="inline-flex max-w-full items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-2xs dark:border-neutral-700 dark:bg-neutral-800/70"
+                        >
+                          <strong class="text-neutral-500 dark:text-neutral-400">
+                            {fieldLabel(diff.field)}:
+                          </strong>
+                          <span
+                            class="truncate text-neutral-600 line-through dark:text-neutral-400"
+                          >
+                            {diff.gordiumValue ?? 'Empty'}
+                          </span>
+                          <span aria-hidden="true">→</span>
+                          <span class="truncate font-medium text-emerald-700 dark:text-emerald-300">
+                            {diff.rekordboxValue}
+                          </span>
+                        </span>
+                      {/each}
+                    </div>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
       </div>
     {:else}
       <!-- Push to Rekordbox -->
@@ -518,6 +633,42 @@
               </span>
             {/if}
           </div>
+
+          {#if scanReport && pushTagCounts.length > 0 && pushFilter !== 'new'}
+            <div
+              class="flex flex-wrap items-center gap-1.5 border-b border-neutral-200 px-4 py-2 text-xs dark:border-neutral-800"
+            >
+              <span class="mr-1 text-2xs font-medium text-neutral-500 dark:text-neutral-400">
+                Tag
+              </span>
+              <button
+                type="button"
+                aria-pressed={effectivePushTagFilter === 'all'}
+                onclick={() => (pushTagFilter = 'all')}
+                class={`rounded-full px-2.5 py-0.5 text-2xs font-medium tabular-nums ${
+                  effectivePushTagFilter === 'all'
+                    ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
+                    : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300'
+                }`}
+              >
+                All tags ({pushBaseMatched.length})
+              </button>
+              {#each pushTagCounts as entry (entry.field)}
+                <button
+                  type="button"
+                  aria-pressed={effectivePushTagFilter === entry.field}
+                  onclick={() => (pushTagFilter = entry.field)}
+                  class={`rounded-full px-2.5 py-0.5 text-2xs font-medium tabular-nums ${
+                    effectivePushTagFilter === entry.field
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300'
+                  }`}
+                >
+                  {entry.label} ({entry.count})
+                </button>
+              {/each}
+            </div>
+          {/if}
 
           <div class="min-h-0 flex-1 overflow-y-auto">
             {#if !scanReport}

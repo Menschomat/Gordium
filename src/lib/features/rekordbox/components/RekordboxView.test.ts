@@ -91,7 +91,7 @@ describe('RekordboxView', () => {
     expect(screen.getByLabelText('Select locked.wav')).toBeDisabled();
 
     // Unchecking Fill blanks only reveals non-empty overwrite diffs (still hiding "→ Empty").
-    await user.click(screen.getByLabelText('Fill blanks only'));
+    await user.click(await screen.findByLabelText('Fill blanks only'));
     expect(screen.getByText('track.aiff')).toBeInTheDocument();
     expect(screen.getByText('1 format changed')).toBeInTheDocument();
     expect(screen.getByText('WAV → AIFF')).toBeInTheDocument();
@@ -115,5 +115,85 @@ describe('RekordboxView', () => {
         /Exported 2 tracks \(1 relinked, 1 with preserved cues, 3 RB-only kept, playlists preserved\)/i,
       ),
     ).toBeInTheDocument();
+  });
+
+  it('filters Pull and Push views by changed tag field and scopes Pull apply to the filtered tag', async () => {
+    const user = userEvent.setup();
+    const onScan = vi.fn().mockResolvedValue({
+      xmlPath: '/music/rekordbox.xml',
+      rekordboxTrackCount: 2,
+      matchedCount: 2,
+      formatConvertedCount: 0,
+      inSyncCount: 0,
+      rekordboxOnlyCount: 0,
+      gordiumOnlyCount: 1,
+      gordiumOnlyTracks: [
+        {
+          trackId: 't-new',
+          filename: 'new-track.aiff',
+          format: 'AIFF',
+          genre: 'Trance',
+        },
+      ],
+      diffTracks: [
+        {
+          trackId: 't-genre',
+          filename: 'genre-change.aiff',
+          format: 'AIFF',
+          convertedFromFormat: null,
+          id3Locked: false,
+          canonicalPath: '/music/genre-change.aiff',
+          diffs: [
+            { field: 'genre', gordiumValue: 'Techno', rekordboxValue: 'Hard Groove' },
+            { field: 'bpm', gordiumValue: '140', rekordboxValue: '142' },
+            { field: 'artist', gordiumValue: 'DJ Alpha', rekordboxValue: null },
+          ],
+        },
+        {
+          trackId: 't-bpm',
+          filename: 'bpm-only.aiff',
+          format: 'AIFF',
+          convertedFromFormat: null,
+          id3Locked: false,
+          canonicalPath: '/music/bpm-only.aiff',
+          diffs: [{ field: 'bpm', gordiumValue: '138', rekordboxValue: '139' }],
+        },
+      ],
+    });
+    const onApplyPull = vi
+      .fn()
+      .mockResolvedValue({ updatedCount: 1, skippedLockedCount: 0, failed: [] });
+
+    render(RekordboxView, {
+      settings: { enabled: true, xmlPath: '/music/rekordbox.xml', exportXmlPath: null },
+      isBusy: false,
+      onScan,
+      onApplyPull,
+      onExportXml: vi.fn().mockResolvedValue(null),
+      onOpenSettings: vi.fn(),
+    });
+
+    await user.click(await screen.findByLabelText('Fill blanks only'));
+    expect(await screen.findByRole('button', { name: 'Genre (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'BPM (2)' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Genre (1)' }));
+    expect(screen.getByText('genre-change.aiff')).toBeInTheDocument();
+    expect(screen.queryByText('bpm-only.aiff')).not.toBeInTheDocument();
+    expect(screen.queryByText('BPM:')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply Genre to audio files (0)' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
+    await user.click(screen.getByRole('button', { name: 'Apply Genre to audio files (1)' }));
+    expect(onApplyPull).toHaveBeenCalledWith([{ trackId: 't-genre', fields: ['genre'] }]);
+
+    await user.click(screen.getByRole('button', { name: 'Push to Rekordbox' }));
+    expect(screen.getByText('new-track.aiff')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Artist (1)' }));
+    expect(screen.getByText('genre-change.aiff')).toBeInTheDocument();
+    expect(screen.queryByText('bpm-only.aiff')).not.toBeInTheDocument();
+    expect(screen.queryByText('Genre:')).not.toBeInTheDocument();
+    expect(screen.queryByText('new-track.aiff')).not.toBeInTheDocument();
   });
 });
