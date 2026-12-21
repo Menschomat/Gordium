@@ -631,6 +631,21 @@
       .map((t) => t.id),
   );
 
+  const visibleMismatchIds = $derived(
+    filteredTracks
+      .filter((t) => t.extensionMismatch && t.availability.status === 'available')
+      .map((t) => t.id),
+  );
+
+  const selectedMismatchIds = $derived(
+    snapshot.tracks
+      .filter(
+        (t) =>
+          selectedIds.has(t.id) && t.extensionMismatch && t.availability.status === 'available',
+      )
+      .map((t) => t.id),
+  );
+
   const visibleUnreadableTracks = $derived(
     filteredTracks.filter((t) => t.availability.status === 'unreadable'),
   );
@@ -717,6 +732,27 @@
           disabled: isBusy,
           onclick: () => {
             convertForPlayer = false;
+            convertTrackIds = [...targetIds];
+          },
+        });
+      }
+    } else if (quickFilter === 'mismatch') {
+      const targetIds = hasSelection ? selectedMismatchIds : visibleMismatchIds;
+      if (targetIds.length === 0 && !hasSelection) return null;
+      label = 'Extension mismatch';
+      sublabel = hasSelection
+        ? `${selectedIds.size} selected`
+        : `${visibleMismatchIds.length} track(s)`;
+      if (targetIds.length > 0) {
+        actions.push({
+          id: 'fix-mismatch',
+          label: hasSelection
+            ? `Fix & convert ${targetIds.length} selected to AIFF`
+            : `Fix & convert all ${targetIds.length} to AIFF`,
+          tone: 'amber',
+          disabled: isBusy,
+          onclick: () => {
+            convertForPlayer = Boolean(activePlayerProfile);
             convertTrackIds = [...targetIds];
           },
         });

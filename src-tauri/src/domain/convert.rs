@@ -137,7 +137,30 @@ pub struct ConvertedTrackUpdate {
 }
 
 fn is_lossy_format(format: &str) -> bool {
-    matches!(format.to_ascii_uppercase().as_str(), "MP3" | "M4A" | "AAC")
+    matches!(
+        format.to_ascii_uppercase().as_str(),
+        "MP3" | "M4A" | "AAC" | "OGG" | "OPUS"
+    )
+}
+
+/// Determines whether a track is actually lossy by inspecting its probed codec
+/// and container header before falling back to the filename extension.
+fn is_lossy_track(track: &TrackRecord) -> bool {
+    if let Some(codec) = track.codec.as_deref() {
+        match codec.to_ascii_uppercase().as_str() {
+            "PCM" | "FLAC" | "ALAC" => return false,
+            "MP3" | "AAC" | "OGG" | "OPUS" => return true,
+            _ => {}
+        }
+    }
+    if let Some(container) = track.detected_container.as_deref() {
+        match container.to_ascii_uppercase().as_str() {
+            "WAV" | "AIFF" | "FLAC" => return false,
+            "MP3" | "AAC" | "M4A" | "OGG" => return true,
+            _ => {}
+        }
+    }
+    is_lossy_format(&track.format)
 }
 
 fn resolve_in_place_target(
@@ -215,7 +238,10 @@ pub fn build_conversion_preview(
             .and_then(|prof| players::evaluate_track_with_profile(track, prof).ok())
             .is_some_and(|r| r.verdict == players::CompatibilityVerdict::Incompatible);
 
-        if is_id3_standard_format(&track.format) && !player_incompatible {
+        if is_id3_standard_format(&track.format)
+            && !player_incompatible
+            && !track.extension_mismatch
+        {
             skip_already_standard_count += 1;
             items.push(ConversionPreviewItem {
                 track_id: track.id.clone(),
@@ -253,13 +279,24 @@ pub fn build_conversion_preview(
         }
 
         let mut warnings = Vec::new();
-        if is_lossy_format(&track.format) {
+        let actual_format = track.detected_container.as_deref().unwrap_or(&track.format);
+        let lossy = is_lossy_track(track);
+        if lossy {
             lossy_warning_count += 1;
             warnings.push(format!(
-                "Lossy source ({}): converting to {target_label} does not restore lost audio quality.",
+                "Lossy source ({actual_format}): converting to {target_label} does not restore lost audio quality."
+            ));
+        } else if track.extension_mismatch {
+            warnings.push(format!(
+                "Extension mismatch: file is actually {actual_format} misnamed as {} — converting to {target_label} fixes the container and extension losslessly.",
                 track.format
             ));
         }
+        let preview_source_format = if track.extension_mismatch {
+            actual_format.to_owned()
+        } else {
+            track.format.clone()
+        };
 
         let source_path = Path::new(&track.canonical_path);
         let source_ext = source_path
@@ -300,7 +337,7 @@ pub fn build_conversion_preview(
         items.push(ConversionPreviewItem {
             track_id: track.id.clone(),
             source_filename: track.filename.clone(),
-            source_format: track.format.clone(),
+            source_format: preview_source_format,
             target_format: target_label.to_owned(),
             output_path: Some(output_path.to_string_lossy().into_owned()),
             non_standard_genres: track.original_genres.clone(),
@@ -1216,7 +1253,7 @@ mod tests {
             std::slice::from_ref(&id),
             ConversionTargetFormat::Aiff,
             Some("xdj-700"),
-            &[track],
+            std::slice::from_ref(&track),
             &cancel,
         );
 
@@ -1272,6 +1309,70 @@ mod tests {
             (meta.duration_secs - 1.0).abs() < 0.1,
             "unexpected duration: {}",
             meta.duration_secs
+        );
+    }
+
+    #[test]
+    fn treats_wav_misnamed_as_mp3_as_lossless_extension_mismatch() {
+        let dir = std::env::temp_dir().join("gordium-convert-tests");
+        let _ = fs::create_dir_all(&dir);
+        let id = uuid::Uuid::new_v4();
+        let fake_mp3_path = dir.join(format!("misnamed-{id}.mp3"));
+        fs::write(&fake_mp3_path, b"placeholder").unwrap();
+
+        let track = TrackRecord {
+            id: "t-misnamed".to_owned(),
+            canonical_path: fake_mp3_path.to_string_lossy().into_owned(),
+            root_id: "r-1".to_owned(),
+            filename: format!("misnamed-{id}.mp3"),
+            folder_path: dir.to_string_lossy().into_owned(),
+            title: Some("Misnamed Track".to_owned()),
+            artist: None,
+            mix: None,
+            release_album: None,
+            label: None,
+            year: None,
+            bpm: None,
+            musical_key: None,
+            source_links: Vec::new(),
+            playback_reports: Vec::new(),
+            duration_secs: Some(120.0),
+            format: "MP3".to_owned(),
+            detected_container: Some("WAV".to_owned()),
+            extension_mismatch: true,
+            codec: Some("PCM".to_owned()),
+            sample_rate_hz: Some(32_000),
+            bit_depth: Some(16),
+            bitrate_kbps: Some(1024),
+            bitrate_kind: Some("pcm_calculated".to_owned()),
+            channels: Some(2),
+            artwork_data_url: None,
+            original_genres: Vec::new(),
+            previous_original_genres: None,
+            source_tags_changed: false,
+            approved_genre_id: None,
+            swipe_deferred: false,
+            availability: TrackAvailability::Available,
+            file_size: 1024,
+            modified_ms: None,
+        };
+
+        let preview = build_conversion_preview(
+            std::slice::from_ref(&track.id),
+            ConversionTargetFormat::Aiff,
+            Some("xdj-700"),
+            std::slice::from_ref(&track),
+        );
+        let _ = fs::remove_file(&fake_mp3_path);
+
+        assert_eq!(preview.convert_count, 1);
+        assert_eq!(preview.lossy_warning_count, 0);
+        let item = &preview.items[0];
+        assert_eq!(item.source_format, "WAV");
+        assert!(
+            item.warnings
+                .iter()
+                .any(|w| w.contains("fixes the container and extension losslessly"))
         );
     }
 }
