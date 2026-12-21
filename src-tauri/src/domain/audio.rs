@@ -8,13 +8,17 @@ use lofty::config::{ParseOptions, WriteOptions};
 use lofty::prelude::{Accessor, AudioFile, ItemKey, TagExt, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{ItemValue, Tag, TagItem, TagType};
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{CODEC_TYPE_NULL, DecoderOptions};
+use symphonia::core::audio::sample::Sample;
+use symphonia::core::codecs::audio::{
+    AudioCodecId, AudioDecoder, AudioDecoderOptions, CODEC_ID_NULL_AUDIO,
+};
 use symphonia::core::errors::Error as SymphoniaError;
+use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
+use symphonia::core::packet::Packet;
+use symphonia::core::units::{Duration, Timestamp};
 
 use super::model::{TrackAvailability, WaveformData};
 
@@ -214,25 +218,43 @@ fn detect_container_from_magic(path: &Path) -> Option<String> {
     None
 }
 
-fn codec_display_name(codec: symphonia::core::codecs::CodecType) -> Option<String> {
-    use symphonia::core::codecs::*;
+fn codec_display_name(codec: AudioCodecId) -> Option<String> {
+    use symphonia::core::codecs::audio::well_known::*;
     match codec {
-        CODEC_TYPE_PCM_S16LE | CODEC_TYPE_PCM_S16BE | CODEC_TYPE_PCM_S24LE
-        | CODEC_TYPE_PCM_S24BE | CODEC_TYPE_PCM_S32LE | CODEC_TYPE_PCM_S32BE
-        | CODEC_TYPE_PCM_F32LE | CODEC_TYPE_PCM_F32BE | CODEC_TYPE_PCM_F64LE
-        | CODEC_TYPE_PCM_F64BE | CODEC_TYPE_PCM_U8 | CODEC_TYPE_PCM_ALAW | CODEC_TYPE_PCM_MULAW => {
-            Some("PCM".to_owned())
-        }
-        CODEC_TYPE_MP3 => Some("MP3".to_owned()),
-        CODEC_TYPE_AAC => Some("AAC".to_owned()),
-        CODEC_TYPE_ALAC => Some("ALAC".to_owned()),
-        CODEC_TYPE_FLAC => Some("FLAC".to_owned()),
-        CODEC_TYPE_NULL => None,
+        CODEC_ID_PCM_S16LE
+        | CODEC_ID_PCM_S16BE
+        | CODEC_ID_PCM_S24LE
+        | CODEC_ID_PCM_S24BE
+        | CODEC_ID_PCM_S32LE
+        | CODEC_ID_PCM_S32BE
+        | CODEC_ID_PCM_F32LE
+        | CODEC_ID_PCM_F32BE
+        | CODEC_ID_PCM_F64LE
+        | CODEC_ID_PCM_F64BE
+        | CODEC_ID_PCM_U8
+        | CODEC_ID_PCM_ALAW
+        | CODEC_ID_PCM_MULAW
+        | CODEC_ID_PCM_S16LE_PLANAR
+        | CODEC_ID_PCM_S16BE_PLANAR
+        | CODEC_ID_PCM_S24LE_PLANAR
+        | CODEC_ID_PCM_S24BE_PLANAR
+        | CODEC_ID_PCM_S32LE_PLANAR
+        | CODEC_ID_PCM_S32BE_PLANAR
+        | CODEC_ID_PCM_F32LE_PLANAR
+        | CODEC_ID_PCM_F32BE_PLANAR
+        | CODEC_ID_PCM_F64LE_PLANAR
+        | CODEC_ID_PCM_F64BE_PLANAR
+        | CODEC_ID_PCM_U8_PLANAR => Some("PCM".to_owned()),
+        CODEC_ID_MP3 => Some("MP3".to_owned()),
+        CODEC_ID_AAC => Some("AAC".to_owned()),
+        CODEC_ID_ALAC => Some("ALAC".to_owned()),
+        CODEC_ID_FLAC => Some("FLAC".to_owned()),
+        CODEC_ID_NULL_AUDIO => None,
         _ => None,
     }
 }
 
-fn is_pcm_codec(codec: symphonia::core::codecs::CodecType) -> bool {
+fn is_pcm_codec(codec: AudioCodecId) -> bool {
     codec_display_name(codec).as_deref() == Some("PCM")
 }
 
@@ -347,55 +369,63 @@ fn probe_stream_facts(path: &Path) -> Result<ProbedStreamFacts, String> {
         hint.with_extension(ext);
     }
 
-    let probed = symphonia::default::get_probe()
-        .format(
+    let mut format = symphonia::default::get_probe()
+        .probe(
             &hint,
             mss,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
+            FormatOptions::default(),
+            MetadataOptions::default(),
         )
         .map_err(|e| format!("Unsupported or corrupted audio stream: {e}"))?;
 
-    let mut format = probed.format;
     let track = format
         .tracks()
         .iter()
-        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+        .find(|t| {
+            t.codec_params
+                .as_ref()
+                .and_then(|cp| cp.audio())
+                .is_some_and(|a| a.codec != CODEC_ID_NULL_AUDIO)
+        })
+        .ok_or_else(|| "No decodable audio track found".to_owned())?;
+
+    let audio_params = track
+        .codec_params
+        .as_ref()
+        .and_then(|cp| cp.audio())
         .ok_or_else(|| "No decodable audio track found".to_owned())?;
 
     let track_id = track.id;
-    let codec_type = track.codec_params.codec;
-    let sample_rate_hz = track.codec_params.sample_rate.filter(|&sr| sr > 0);
-    let bit_depth = track
-        .codec_params
+    let codec_type = audio_params.codec;
+    let sample_rate_hz = audio_params.sample_rate.filter(|&sr| sr > 0);
+    let bit_depth = audio_params
         .bits_per_sample
         .filter(|&bd| bd > 0)
         .map(|bd| bd as u16);
-    let channels = track
-        .codec_params
+    let channels = audio_params
         .channels
+        .as_ref()
         .map(|c| c.count() as u16)
         .filter(|&ch| ch > 0);
     let codec = codec_display_name(codec_type);
     let is_pcm = is_pcm_codec(codec_type);
 
-    let duration_secs = match (track.codec_params.n_frames, track.codec_params.time_base) {
-        (Some(n_frames), Some(tb)) if n_frames > 0 => {
-            let t = tb.calc_time(n_frames);
-            Some(t.seconds as f64 + t.frac)
-        }
+    let duration_secs = match (track.num_frames, track.time_base) {
+        (Some(n_frames), Some(tb)) if n_frames > 0 => tb
+            .calc_duration(Duration::new(n_frames))
+            .map(|t| t.as_secs_f64()),
         _ => None,
     };
 
     let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
+        .make_audio_decoder(audio_params, &AudioDecoderOptions::default())
         .map_err(|e| format!("Unable to initialize audio decoder: {e}"))?;
 
     // Attempt to decode the first valid audio packet to catch broken bodies.
     loop {
         match format.next_packet() {
-            Ok(packet) => {
-                if packet.track_id() != track_id {
+            Ok(Some(packet)) => {
+                if packet.track_id != track_id {
                     continue;
                 }
                 decoder
@@ -403,9 +433,7 @@ fn probe_stream_facts(path: &Path) -> Result<ProbedStreamFacts, String> {
                     .map_err(|e| format!("Audio decode failed: {e}"))?;
                 break;
             }
-            Err(SymphoniaError::IoError(err))
-                if err.kind() == std::io::ErrorKind::UnexpectedEof =>
-            {
+            Ok(None) => {
                 return Err("Audio file contains no playable frames".to_owned());
             }
             Err(SymphoniaError::ResetRequired) => {
@@ -578,65 +606,69 @@ pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, Str
         hint.with_extension(ext);
     }
 
-    let probed = symphonia::default::get_probe()
-        .format(
+    let mut format = symphonia::default::get_probe()
+        .probe(
             &hint,
             mss,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
+            FormatOptions::default(),
+            MetadataOptions::default(),
         )
         .map_err(|e| format!("Unsupported or corrupted audio stream: {e}"))?;
 
-    let mut format = probed.format;
     let track = format
         .tracks()
         .iter()
-        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+        .find(|t| {
+            t.codec_params
+                .as_ref()
+                .and_then(|cp| cp.audio())
+                .is_some_and(|a| a.codec != CODEC_ID_NULL_AUDIO)
+        })
+        .ok_or_else(|| "No decodable audio track found".to_owned())?;
+
+    let audio_params = track
+        .codec_params
+        .as_ref()
+        .and_then(|cp| cp.audio())
         .ok_or_else(|| "No decodable audio track found".to_owned())?;
 
     let track_id = track.id;
-    let sample_rate = track.codec_params.sample_rate.unwrap_or(44_100).max(1);
-    let n_frames = track.codec_params.n_frames;
-    let time_base = track.codec_params.time_base;
+    let sample_rate = audio_params.sample_rate.unwrap_or(44_100).max(1);
+    let n_frames = track.num_frames;
+    let time_base = track.time_base;
     let duration_secs = match (n_frames, time_base) {
-        (Some(frames), Some(tb)) if frames > 0 => {
-            let t = tb.calc_time(frames);
-            t.seconds as f64 + t.frac
-        }
+        (Some(frames), Some(tb)) if frames > 0 => tb
+            .calc_duration(Duration::new(frames))
+            .map(|t| t.as_secs_f64())
+            .unwrap_or(0.0),
         _ => 0.0,
     };
 
     let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
+        .make_audio_decoder(audio_params, &AudioDecoderOptions::default())
         .map_err(|e| format!("Unable to initialize audio decoder: {e}"))?;
 
-    let mut sample_buf: Option<SampleBuffer<f32>> = None;
+    let mut sample_buf: Vec<f32> = Vec::new();
 
-    let measure_packet_peak = |decoder: &mut Box<dyn symphonia::core::codecs::Decoder>,
-                               sample_buf: &mut Option<SampleBuffer<f32>>,
-                               packet: &symphonia::core::formats::Packet|
+    let measure_packet_peak = |decoder: &mut Box<dyn AudioDecoder>,
+                               sample_buf: &mut Vec<f32>,
+                               packet: &Packet|
      -> Option<f32> {
         let decoded = decoder.decode(packet).ok()?;
-        let spec = *decoded.spec();
-        let channels = spec.channels.count().max(1);
+        let channels = decoded.spec().channels().count().max(1);
         let frames = decoded.frames();
         if frames == 0 {
             return None;
         }
-        let buf = sample_buf
-            .get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
-        if buf.capacity() < frames * channels {
-            *buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
-        }
-        buf.copy_interleaved_ref(decoded);
-        let samples = buf.samples();
+        sample_buf.resize(decoded.samples_interleaved(), f32::MID);
+        decoded.copy_to_slice_interleaved(&mut *sample_buf);
         let step = (frames / 8).max(1);
         let mut peak = 0.0_f32;
         let mut f = 0;
         while f < frames {
             let base = f * channels;
             for ch in 0..channels {
-                if let Some(s) = samples.get(base + ch) {
+                if let Some(s) = sample_buf.get(base + ch) {
                     let abs = s.abs();
                     if abs > peak {
                         peak = abs;
@@ -657,9 +689,15 @@ pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, Str
         let total_ts = n_frames.unwrap_or(0);
         let mut hits = 0usize;
         for i in 0..bucket_count {
-            let ts = ((i as u128 * total_ts as u128) / bucket_count as u128) as u64;
+            let ts = ((i as u128 * total_ts as u128) / bucket_count as u128) as i64;
             if format
-                .seek(SeekMode::Coarse, SeekTo::TimeStamp { ts, track_id })
+                .seek(
+                    SeekMode::Coarse,
+                    SeekTo::Timestamp {
+                        ts: Timestamp::new(ts),
+                        track_id,
+                    },
+                )
                 .is_err()
             {
                 break;
@@ -668,14 +706,15 @@ pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, Str
             let mut found = None;
             for _ in 0..4 {
                 match format.next_packet() {
-                    Ok(packet) if packet.track_id() == track_id => {
+                    Ok(Some(packet)) if packet.track_id == track_id => {
                         if let Some(p) = measure_packet_peak(&mut decoder, &mut sample_buf, &packet)
                         {
                             found = Some(p);
                             break;
                         }
                     }
-                    Ok(_) => continue,
+                    Ok(Some(_)) => continue,
+                    Ok(None) => break,
                     Err(SymphoniaError::ResetRequired) => {
                         decoder.reset();
                         continue;
@@ -700,7 +739,13 @@ pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, Str
     // Fallback: packet-skipping sequential scan (decodes 1 in 16 packets).
     let mut fallback_frames: usize = 0;
     if !seek_worked {
-        let _ = format.seek(SeekMode::Coarse, SeekTo::TimeStamp { ts: 0, track_id });
+        let _ = format.seek(
+            SeekMode::Coarse,
+            SeekTo::Timestamp {
+                ts: Timestamp::new(0),
+                track_id,
+            },
+        );
         decoder.reset();
         let max_frames = (MAX_WAVEFORM_DECODE_SECS * sample_rate as f64) as usize;
         let mut raw_peaks: Vec<f32> = Vec::with_capacity(bucket_count * 4);
@@ -708,22 +753,18 @@ pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, Str
 
         while fallback_frames < max_frames {
             let packet = match format.next_packet() {
-                Ok(packet) => packet,
-                Err(SymphoniaError::IoError(err))
-                    if err.kind() == std::io::ErrorKind::UnexpectedEof =>
-                {
-                    break;
-                }
+                Ok(Some(packet)) => packet,
+                Ok(None) => break,
                 Err(SymphoniaError::ResetRequired) => {
                     decoder.reset();
                     continue;
                 }
                 Err(err) => return Err(format!("Waveform decode error: {err}")),
             };
-            if packet.track_id() != track_id {
+            if packet.track_id != track_id {
                 continue;
             }
-            fallback_frames += packet.dur() as usize;
+            fallback_frames += packet.dur.get() as usize;
             pkt_idx += 1;
             if pkt_idx % 16 != 1 {
                 continue;

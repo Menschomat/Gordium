@@ -9,13 +9,13 @@ use lofty::prelude::{Accessor, ItemKey, TagExt, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{ItemValue, Tag, TagItem, TagType};
 use serde::{Deserialize, Serialize};
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{CODEC_TYPE_NULL, DecoderOptions};
+use symphonia::core::audio::sample::Sample;
+use symphonia::core::codecs::audio::{AudioDecoderOptions, CODEC_ID_NULL_AUDIO};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::FormatOptions;
+use symphonia::core::formats::probe::Hint;
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
 
 use super::audio::{is_id3_standard_format, read_track_metadata};
 use super::model::{TrackAvailability, TrackRecord};
@@ -498,31 +498,41 @@ fn transcode_to_aiff(
         hint.with_extension(ext);
     }
 
-    let probed = symphonia::default::get_probe()
-        .format(
+    let mut format = symphonia::default::get_probe()
+        .probe(
             &hint,
             mss,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
+            FormatOptions::default(),
+            MetadataOptions::default(),
         )
         .map_err(|e| format!("Unsupported or corrupted source audio: {e}"))?;
 
-    let mut format = probed.format;
     let track = format
         .tracks()
         .iter()
-        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+        .find(|t| {
+            t.codec_params
+                .as_ref()
+                .and_then(|cp| cp.audio())
+                .is_some_and(|a| a.codec != CODEC_ID_NULL_AUDIO)
+        })
+        .ok_or_else(|| "No decodable audio track found.".to_owned())?;
+
+    let audio_params = track
+        .codec_params
+        .as_ref()
+        .and_then(|cp| cp.audio())
         .ok_or_else(|| "No decodable audio track found.".to_owned())?;
 
     let track_id = track.id;
-    let src_sample_rate = track.codec_params.sample_rate.unwrap_or(44_100).max(1);
-    let mut channels = track
-        .codec_params
+    let src_sample_rate = audio_params.sample_rate.unwrap_or(44_100).max(1);
+    let mut channels = audio_params
         .channels
+        .as_ref()
         .map(|c| c.count() as u16)
         .unwrap_or(0);
     let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
+        .make_audio_decoder(audio_params, &AudioDecoderOptions::default())
         .map_err(|e| format!("Unable to initialize decoder: {e}"))?;
 
     let needs_resample = target_sample_rate.is_some_and(|dst| dst != src_sample_rate);
@@ -530,25 +540,21 @@ fn transcode_to_aiff(
 
     if needs_resample {
         let mut decoded_f32: Vec<f32> = Vec::new();
-        let mut sample_buf: Option<SampleBuffer<f32>> = None;
+        let mut sample_buf: Vec<f32> = Vec::new();
         loop {
             if cancel_flag.load(Ordering::Relaxed) {
                 return Err(TranscodeError::Canceled);
             }
             let packet = match format.next_packet() {
-                Ok(packet) => packet,
-                Err(SymphoniaError::IoError(err))
-                    if err.kind() == std::io::ErrorKind::UnexpectedEof =>
-                {
-                    break;
-                }
+                Ok(Some(packet)) => packet,
+                Ok(None) => break,
                 Err(SymphoniaError::ResetRequired) => {
                     decoder.reset();
                     continue;
                 }
                 Err(err) => return Err(TranscodeError::Failed(format!("Decode error: {err}"))),
             };
-            if packet.track_id() != track_id {
+            if packet.track_id != track_id {
                 continue;
             }
             let decoded = match decoder.decode(&packet) {
@@ -560,21 +566,16 @@ fn transcode_to_aiff(
                     )));
                 }
             };
-            let spec = *decoded.spec();
             if channels == 0 {
-                channels = spec.channels.count().max(1) as u16;
+                channels = decoded.spec().channels().count().max(1) as u16;
             }
             let frames = decoded.frames();
             if frames == 0 {
                 continue;
             }
-            let buf = sample_buf
-                .get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
-            if buf.capacity() < frames * channels as usize {
-                *buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
-            }
-            buf.copy_interleaved_ref(decoded);
-            decoded_f32.extend_from_slice(buf.samples());
+            sample_buf.resize(decoded.samples_interleaved(), f32::MID);
+            decoded.copy_to_slice_interleaved(&mut sample_buf);
+            decoded_f32.extend_from_slice(&sample_buf);
         }
 
         if decoded_f32.is_empty() || channels == 0 {
@@ -660,26 +661,22 @@ fn transcode_to_aiff(
 
     let mut sound_data_bytes: u64 = 0;
     let mut total_frames: u64 = 0;
-    let mut sample_buf: Option<SampleBuffer<i16>> = None;
+    let mut sample_buf: Vec<i16> = Vec::new();
 
     loop {
         if cancel_flag.load(Ordering::Relaxed) {
             return Err(TranscodeError::Canceled);
         }
         let packet = match format.next_packet() {
-            Ok(packet) => packet,
-            Err(SymphoniaError::IoError(err))
-                if err.kind() == std::io::ErrorKind::UnexpectedEof =>
-            {
-                break;
-            }
+            Ok(Some(packet)) => packet,
+            Ok(None) => break,
             Err(SymphoniaError::ResetRequired) => {
                 decoder.reset();
                 continue;
             }
             Err(err) => return Err(TranscodeError::Failed(format!("Decode error: {err}"))),
         };
-        if packet.track_id() != track_id {
+        if packet.track_id != track_id {
             continue;
         }
         let decoded = match decoder.decode(&packet) {
@@ -691,25 +688,20 @@ fn transcode_to_aiff(
                 )));
             }
         };
-        let spec = *decoded.spec();
         if channels == 0 {
-            channels = spec.channels.count().max(1) as u16;
+            channels = decoded.spec().channels().count().max(1) as u16;
         }
         let frames = decoded.frames();
         if frames == 0 {
             continue;
         }
-        let buf = sample_buf
-            .get_or_insert_with(|| SampleBuffer::<i16>::new(decoded.capacity() as u64, spec));
-        if buf.capacity() < frames * channels as usize {
-            *buf = SampleBuffer::<i16>::new(decoded.capacity() as u64, spec);
-        }
-        buf.copy_interleaved_ref(decoded);
-        for &sample in buf.samples() {
+        sample_buf.resize(decoded.samples_interleaved(), i16::MID);
+        decoded.copy_to_slice_interleaved(&mut sample_buf);
+        for &sample in &sample_buf {
             out.write_all(&sample.to_be_bytes())
                 .map_err(|e| format!("Failed to write AIFF audio data: {e}"))?;
         }
-        sound_data_bytes = sound_data_bytes.saturating_add((buf.samples().len() as u64) * 2);
+        sound_data_bytes = sound_data_bytes.saturating_add((sample_buf.len() as u64) * 2);
         total_frames += frames as u64;
     }
 
