@@ -1,0 +1,403 @@
+<script lang="ts">
+  import MusicNote from 'phosphor-svelte/lib/MusicNote';
+  import Warning from 'phosphor-svelte/lib/Warning';
+  import WarningCircle from 'phosphor-svelte/lib/WarningCircle';
+  import {
+    formatBitrate,
+    formatBytes,
+    formatDuration,
+    formatSampleRate,
+    type GenreView,
+    type PlayerProfile,
+    type ResolvedTrackView,
+    type TrackCompatibilityReport,
+  } from '$lib/features/workspace/api/workspace';
+  import {
+    pathBasename,
+    resolutionDisplay,
+    trackDisplayTitle,
+  } from '$lib/features/workspace/state/helpers';
+
+  export type SortKey =
+    | 'title'
+    | 'artist'
+    | 'format'
+    | 'codec'
+    | 'sampleRate'
+    | 'bitrate'
+    | 'duration'
+    | 'size'
+    | 'genre';
+
+  interface Props {
+    tracks: ResolvedTrackView[];
+    genreById: Map<string, GenreView>;
+    compatibilityByTrackId: Map<string, TrackCompatibilityReport>;
+    activePlayerProfile: PlayerProfile | null;
+    selectedIds: Set<string>;
+    allVisibleSelected: boolean;
+    activeTrackId: string | null;
+    sortKey: SortKey;
+    sortDir: 'asc' | 'desc';
+    isBusy: boolean;
+    colArtist: boolean;
+    colCodec: boolean;
+    colSampleRate: boolean;
+    colBitrate: boolean;
+    colSize: boolean;
+    onToggleSort: (key: SortKey) => void;
+    onToggleSelectAll: () => void;
+    onToggleSelectOne: (id: string) => void;
+    onSelectActiveTrack: (id: string) => void;
+    onTableKeydown: (event: KeyboardEvent) => void;
+    onConvertTrack: (trackId: string) => void;
+    onRetryTrack: (trackId: string) => void;
+  }
+
+  let {
+    tracks,
+    genreById,
+    compatibilityByTrackId,
+    activePlayerProfile,
+    selectedIds,
+    allVisibleSelected,
+    activeTrackId,
+    sortKey,
+    sortDir,
+    isBusy,
+    colArtist,
+    colCodec,
+    colSampleRate,
+    colBitrate,
+    colSize,
+    onToggleSort,
+    onToggleSelectAll,
+    onToggleSelectOne,
+    onSelectActiveTrack,
+    onTableKeydown,
+    onConvertTrack,
+    onRetryTrack,
+  }: Props = $props();
+
+  function ariaSort(key: SortKey): 'ascending' | 'descending' | 'none' {
+    if (sortKey !== key) return 'none';
+    return sortDir === 'asc' ? 'ascending' : 'descending';
+  }
+
+  function sortIndicator(key: SortKey): string {
+    return sortKey === key ? (sortDir === 'asc' ? '↑' : '↓') : '';
+  }
+
+  function resolutionLabel(track: ResolvedTrackView): { text: string; tone: string } {
+    return resolutionDisplay(track, genreById);
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
+<div
+  class="min-h-0 flex-1 overflow-auto rounded-xl border border-neutral-200 bg-white focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:border-neutral-800 dark:bg-neutral-900"
+  role="region"
+  aria-label="Tracks table"
+  tabindex="0"
+  onkeydown={onTableKeydown}
+>
+  <table class="w-full border-collapse text-left text-sm whitespace-nowrap">
+    <thead
+      class="sticky top-0 z-10 border-b border-neutral-200 bg-neutral-50 text-xs font-medium whitespace-nowrap text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950/95 dark:text-neutral-400"
+    >
+      <tr>
+        <th class="w-8 px-2 py-1.5">
+          <input
+            type="checkbox"
+            aria-label="Select all visible tracks"
+            checked={allVisibleSelected}
+            onchange={onToggleSelectAll}
+            class="accent-amber-600"
+          />
+        </th>
+        <th class="w-9 p-0" aria-label="Cover"></th>
+        <th class="px-2.5 py-1.5" aria-sort={ariaSort('title')}>
+          <button
+            type="button"
+            onclick={() => onToggleSort('title')}
+            class="hover:text-neutral-900 dark:hover:text-neutral-100"
+          >
+            Track {sortIndicator('title')}
+          </button>
+        </th>
+        {#if colArtist}
+          <th class="hidden px-2.5 py-1.5 sm:table-cell" aria-sort={ariaSort('artist')}>
+            <button
+              type="button"
+              onclick={() => onToggleSort('artist')}
+              class="hover:text-neutral-900 dark:hover:text-neutral-100"
+            >
+              Artist {sortIndicator('artist')}
+            </button>
+          </th>
+        {/if}
+        <th class="px-2.5 py-1.5" aria-sort={ariaSort('format')}>
+          <button
+            type="button"
+            onclick={() => onToggleSort('format')}
+            class="hover:text-neutral-900 dark:hover:text-neutral-100"
+          >
+            Format {sortIndicator('format')}
+          </button>
+        </th>
+        {#if colCodec}
+          <th class="px-2.5 py-1.5" aria-sort={ariaSort('codec')}>
+            <button
+              type="button"
+              onclick={() => onToggleSort('codec')}
+              class="hover:text-neutral-900 dark:hover:text-neutral-100"
+            >
+              Codec {sortIndicator('codec')}
+            </button>
+          </th>
+        {/if}
+        {#if colSampleRate}
+          <th class="px-2.5 py-1.5 text-right" aria-sort={ariaSort('sampleRate')}>
+            <button
+              type="button"
+              onclick={() => onToggleSort('sampleRate')}
+              class="hover:text-neutral-900 dark:hover:text-neutral-100"
+            >
+              Rate {sortIndicator('sampleRate')}
+            </button>
+          </th>
+        {/if}
+        {#if colBitrate}
+          <th class="px-2.5 py-1.5 text-right" aria-sort={ariaSort('bitrate')}>
+            <button
+              type="button"
+              onclick={() => onToggleSort('bitrate')}
+              class="hover:text-neutral-900 dark:hover:text-neutral-100"
+            >
+              Bitrate {sortIndicator('bitrate')}
+            </button>
+          </th>
+        {/if}
+        <th class="px-2.5 py-1.5 text-right" aria-sort={ariaSort('duration')}>
+          <button
+            type="button"
+            onclick={() => onToggleSort('duration')}
+            class="hover:text-neutral-900 dark:hover:text-neutral-100"
+          >
+            Duration {sortIndicator('duration')}
+          </button>
+        </th>
+        {#if colSize}
+          <th class="px-2.5 py-1.5 text-right" aria-sort={ariaSort('size')}>
+            <button
+              type="button"
+              onclick={() => onToggleSort('size')}
+              class="hover:text-neutral-900 dark:hover:text-neutral-100"
+            >
+              Size {sortIndicator('size')}
+            </button>
+          </th>
+        {/if}
+        <th class="px-2.5 py-1.5">Original tag</th>
+        <th class="px-2.5 py-1.5" aria-sort={ariaSort('genre')}>
+          <button
+            type="button"
+            onclick={() => onToggleSort('genre')}
+            class="hover:text-neutral-900 dark:hover:text-neutral-100"
+          >
+            Effective genre {sortIndicator('genre')}
+          </button>
+        </th>
+        <th class="px-2.5 py-1.5">Status</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-neutral-200/80 dark:divide-neutral-800/80">
+      {#each tracks as track (track.id)}
+        <tr
+          onclick={() => onSelectActiveTrack(track.id)}
+          class={`h-9 cursor-pointer ${
+            activeTrackId === track.id
+              ? 'bg-amber-500/10 dark:bg-amber-500/15'
+              : compatibilityByTrackId.get(track.id)?.verdict === 'incompatible'
+                ? 'bg-red-500/5 hover:bg-red-500/10 dark:bg-red-500/10 dark:hover:bg-red-500/15'
+                : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
+          }`}
+        >
+          <td class="px-2 py-0" onclick={(e) => e.stopPropagation()}>
+            <input
+              type="checkbox"
+              aria-label={`Select ${trackDisplayTitle(track)}`}
+              checked={selectedIds.has(track.id)}
+              onchange={() => onToggleSelectOne(track.id)}
+              class="accent-amber-600"
+            />
+          </td>
+          <td class="w-9 p-0">
+            {#if track.artworkDataUrl}
+              <img src={track.artworkDataUrl} alt="" class="block h-9 w-9 object-cover" />
+            {:else}
+              <div
+                aria-hidden="true"
+                class="flex h-9 w-9 items-center justify-center bg-neutral-100 text-neutral-400 dark:bg-neutral-800 dark:text-neutral-500"
+              >
+                <MusicNote size={14} aria-hidden="true" />
+              </div>
+            {/if}
+          </td>
+          <td class="max-w-56 px-2.5 py-0.5 leading-tight">
+            <div class="truncate text-xs font-medium text-neutral-900 dark:text-neutral-100">
+              {trackDisplayTitle(track)}
+            </div>
+            <div class="truncate text-2xs text-neutral-500 dark:text-neutral-400">
+              {pathBasename(track.folderPath)}/{track.filename}
+            </div>
+          </td>
+          {#if colArtist}
+            <td
+              class="hidden max-w-36 truncate px-2.5 py-0.5 text-xs text-neutral-600 sm:table-cell dark:text-neutral-400"
+            >
+              {track.artist ?? '—'}
+            </td>
+          {/if}
+          <td class="px-2.5 py-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+            <span class="inline-flex items-center gap-1">
+              {track.format}
+              {#if compatibilityByTrackId.get(track.id)?.verdict === 'incompatible'}
+                <span
+                  class="inline-flex text-red-600 dark:text-red-400"
+                  title={`Incompatible with ${activePlayerProfile?.name ?? 'player'}: ${compatibilityByTrackId.get(track.id)?.summary ?? ''}`}
+                >
+                  <WarningCircle
+                    size={14}
+                    weight="fill"
+                    aria-label={`Incompatible with ${activePlayerProfile?.name ?? 'player'}`}
+                  />
+                </span>
+              {:else if compatibilityByTrackId.get(track.id)?.verdict === 'needs_review'}
+                <span
+                  class="inline-flex text-amber-600 dark:text-amber-400"
+                  title={`Needs review on ${activePlayerProfile?.name ?? 'player'}: ${compatibilityByTrackId.get(track.id)?.summary ?? ''}`}
+                >
+                  <Warning
+                    size={13}
+                    weight="fill"
+                    aria-label={`Needs review on ${activePlayerProfile?.name ?? 'player'}`}
+                  />
+                </span>
+              {/if}
+              {#if track.extensionMismatch}
+                <span
+                  class="rounded bg-amber-500/20 px-1 py-0.5 text-2xs font-medium text-amber-800 dark:text-amber-200"
+                  title={`Detected container: ${track.detectedContainer ?? 'unknown'}`}
+                >
+                  !
+                </span>
+              {/if}
+            </span>
+          </td>
+          {#if colCodec}
+            <td class="px-2.5 py-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+              {track.codec ?? 'Unknown'}
+            </td>
+          {/if}
+          {#if colSampleRate}
+            <td
+              class="px-2.5 py-0.5 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
+            >
+              {formatSampleRate(track.sampleRateHz)}
+            </td>
+          {/if}
+          {#if colBitrate}
+            <td
+              class="px-2.5 py-0.5 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
+            >
+              {formatBitrate(track.bitrateKbps, track.bitrateKind)}
+            </td>
+          {/if}
+          <td
+            class="px-2.5 py-0.5 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
+          >
+            {formatDuration(track.durationSecs)}
+          </td>
+          {#if colSize}
+            <td
+              class="px-2.5 py-0.5 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
+            >
+              {formatBytes(track.fileSize)}
+            </td>
+          {/if}
+          <td class="px-2.5 py-0.5 text-xs">
+            {#if track.originalGenres.length === 0}
+              <span class="text-neutral-400">Empty</span>
+            {:else}
+              <span
+                class={track.resolution.kind === 'unrecognized' ||
+                track.resolution.kind === 'conflict' ||
+                track.resolution.kind === 'locked_format'
+                  ? 'rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-800 dark:text-amber-200'
+                  : 'text-neutral-700 dark:text-neutral-300'}
+              >
+                {track.originalGenres.join('; ')}
+              </span>
+              {#if track.resolution.kind === 'locked_format'}
+                <span
+                  class="ml-1 rounded bg-neutral-500/15 px-1 py-0.5 text-2xs font-medium text-neutral-600 dark:text-neutral-300"
+                  title="Non-standard embedded tag shown read-only until converted to AIFF"
+                >
+                  non-standard
+                </span>
+              {/if}
+            {/if}
+            {#if track.sourceTagsChanged}
+              <span
+                class="ml-1 rounded bg-amber-500/15 px-1 py-0.5 text-2xs font-medium text-amber-700 dark:text-amber-300"
+                title="Source tag changed on disk since previous scan"
+              >
+                changed
+              </span>
+            {/if}
+          </td>
+          <td class="px-2.5 py-0.5 text-xs font-medium {resolutionLabel(track).tone}">
+            {resolutionLabel(track).text}
+          </td>
+          <td class="px-2.5 py-0.5 text-xs" onclick={(e) => e.stopPropagation()}>
+            {#if track.availability.status === 'available'}
+              {#if track.id3Locked}
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onclick={() => onConvertTrack(track.id)}
+                  class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-2xs font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-50 dark:text-amber-200"
+                >
+                  Convert
+                </button>
+              {:else}
+                <span class="text-neutral-500 dark:text-neutral-400">Available</span>
+              {/if}
+            {:else if track.availability.status === 'offline'}
+              <div class="flex items-center gap-1.5">
+                <span class="text-red-600 dark:text-red-400">Offline</span>
+                <button
+                  type="button"
+                  onclick={() => onRetryTrack(track.id)}
+                  class="underline hover:text-neutral-900 dark:hover:text-neutral-100"
+                >
+                  Retry
+                </button>
+              </div>
+            {:else}
+              <span class="text-red-600 dark:text-red-400" title={track.availability.reason}>
+                Unreadable
+              </span>
+            {/if}
+          </td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  {#if tracks.length === 0}
+    <p class="p-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
+      No tracks match the current filters.
+    </p>
+  {/if}
+</div>
