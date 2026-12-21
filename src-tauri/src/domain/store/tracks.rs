@@ -135,11 +135,13 @@ impl LibraryStore {
         &self,
         track_ids: &[String],
         target_format: convert::ConversionTargetFormat,
+        for_player_id: Option<&str>,
     ) -> Result<convert::ConversionPreview, String> {
         let inner = self.lock()?;
         Ok(convert::build_conversion_preview(
             track_ids,
             target_format,
+            for_player_id,
             &inner.state.tracks,
         ))
     }
@@ -148,6 +150,7 @@ impl LibraryStore {
         &self,
         track_ids: &[String],
         target_format: convert::ConversionTargetFormat,
+        for_player_id: Option<&str>,
         cancel_flag: &std::sync::atomic::AtomicBool,
     ) -> Result<(convert::ConversionReport, WorkspaceSnapshot), String> {
         let tracks = {
@@ -155,8 +158,13 @@ impl LibraryStore {
             inner.state.tracks.clone()
         };
 
-        let (report, updates) =
-            convert::execute_in_place_conversion(track_ids, target_format, &tracks, cancel_flag);
+        let (report, updates) = convert::execute_in_place_conversion(
+            track_ids,
+            target_format,
+            for_player_id,
+            &tracks,
+            cancel_flag,
+        );
 
         let mut inner = self.lock()?;
         if !updates.is_empty() {

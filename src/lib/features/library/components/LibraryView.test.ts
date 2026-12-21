@@ -379,12 +379,12 @@ describe('LibraryView', () => {
 
     // Open Convert modal via row Convert button
     await user.click(screen.getByRole('button', { name: 'Convert' }));
-    expect(onPreviewConvert).toHaveBeenCalledWith(['t-wav'], 'aiff');
+    expect(onPreviewConvert).toHaveBeenCalledWith(['t-wav'], 'aiff', null);
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(screen.getByText(/Preserves non-standard tag: Deep House/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Convert 1 file' }));
-    expect(onRunConvert).toHaveBeenCalledWith(['t-wav'], 'aiff');
+    expect(onRunConvert).toHaveBeenCalledWith(['t-wav'], 'aiff', null);
     expect(await screen.findByText('Conversion complete')).toBeInTheDocument();
   });
 

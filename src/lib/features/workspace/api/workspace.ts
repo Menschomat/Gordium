@@ -467,17 +467,24 @@ export interface ConversionReport {
 export function previewConvertTracks(
   trackIds: string[],
   targetFormat: ConversionTargetFormat,
+  forPlayerId?: string | null,
 ): Promise<ConversionPreview> {
-  return invoke<ConversionPreview>('preview_convert_tracks', { trackIds, targetFormat });
+  return invoke<ConversionPreview>('preview_convert_tracks', {
+    trackIds,
+    targetFormat,
+    forPlayerId: forPlayerId ?? null,
+  });
 }
 
 export function convertTracksInPlace(
   trackIds: string[],
   targetFormat: ConversionTargetFormat,
+  forPlayerId?: string | null,
 ): Promise<[ConversionReport, WorkspaceSnapshot]> {
   return invoke<[ConversionReport, WorkspaceSnapshot]>('convert_tracks_in_place', {
     trackIds,
     targetFormat,
+    forPlayerId: forPlayerId ?? null,
   });
 }
 

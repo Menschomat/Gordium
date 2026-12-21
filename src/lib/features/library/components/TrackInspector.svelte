@@ -25,6 +25,7 @@
     compatibility: TrackCompatibilityReport | null;
     onEditMetadata: (trackId: string) => void;
     onConvertTrack: (trackId: string) => void;
+    onMakeCompatible?: ((trackId: string) => void) | undefined;
     onRetryTrack: (trackId: string) => void;
     onTrashTrack?: ((trackId: string) => void) | undefined;
     onRecordPlaybackReport: (
@@ -45,6 +46,7 @@
     compatibility,
     onEditMetadata,
     onConvertTrack,
+    onMakeCompatible,
     onRetryTrack,
     onTrashTrack,
     onRecordPlaybackReport,
@@ -446,6 +448,16 @@
               </li>
             {/each}
           </ul>
+          {#if compatibility.verdict === 'incompatible' && track.availability.status === 'available' && onMakeCompatible}
+            <button
+              type="button"
+              disabled={isBusy}
+              onclick={() => onMakeCompatible(track.id)}
+              class="rounded-md bg-amber-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-amber-500 disabled:opacity-50"
+            >
+              Make compatible for {playerProfile.name}
+            </button>
+          {/if}
           <p class="text-2xs text-neutral-500 dark:text-neutral-400">
             Source: {compatibility.sourceTitle} (checked {compatibility.checkedDate})
           </p>

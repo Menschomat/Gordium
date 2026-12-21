@@ -6,25 +6,36 @@
     type ConversionPreview,
     type ConversionReport,
     type ConversionTargetFormat,
+    type PlayerProfile,
   } from '$lib/features/workspace/api/workspace';
 
   interface Props {
     trackIds: string[];
     isBusy: boolean;
+    forPlayerProfile?: PlayerProfile | null;
     onPreviewConvert: (
       trackIds: string[],
       targetFormat: ConversionTargetFormat,
+      forPlayerId?: string | null,
     ) => Promise<ConversionPreview | null>;
     onRunConvert: (
       trackIds: string[],
       targetFormat: ConversionTargetFormat,
+      forPlayerId?: string | null,
     ) => Promise<ConversionReport | null>;
     onCancelConvert: () => Promise<void>;
     onClose: () => void;
   }
 
-  let { trackIds, isBusy, onPreviewConvert, onRunConvert, onCancelConvert, onClose }: Props =
-    $props();
+  let {
+    trackIds,
+    isBusy,
+    forPlayerProfile = null,
+    onPreviewConvert,
+    onRunConvert,
+    onCancelConvert,
+    onClose,
+  }: Props = $props();
 
   let targetFormat = $state<ConversionTargetFormat>('aiff');
   let preview = $state<ConversionPreview | null>(null);
@@ -34,7 +45,7 @@
 
   onMount(async () => {
     try {
-      preview = await onPreviewConvert(trackIds, targetFormat);
+      preview = await onPreviewConvert(trackIds, targetFormat, forPlayerProfile?.id ?? null);
     } finally {
       isLoadingPreview = false;
     }
@@ -44,7 +55,7 @@
     if (!preview || preview.convertCount === 0 || isConverting) return;
     isConverting = true;
     try {
-      const result = await onRunConvert(trackIds, targetFormat);
+      const result = await onRunConvert(trackIds, targetFormat, forPlayerProfile?.id ?? null);
       if (result) {
         report = result;
       }
@@ -63,7 +74,9 @@
 </script>
 
 <Modal
-  title="Convert non-standard files to AIFF"
+  title={forPlayerProfile
+    ? `Make compatible for ${forPlayerProfile.name}`
+    : 'Convert non-standard files to AIFF'}
   subtitle="Replaces each converted file in its library folder after verifying audio and metadata."
   titleId="convert-modal-title"
   maxWidth="max-w-2xl"

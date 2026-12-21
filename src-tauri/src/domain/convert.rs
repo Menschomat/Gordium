@@ -19,6 +19,7 @@ use symphonia::core::probe::Hint;
 
 use super::audio::{is_id3_standard_format, read_track_metadata};
 use super::model::{TrackAvailability, TrackRecord};
+use super::players;
 
 const DURATION_TOLERANCE_SECS: f64 = 0.5;
 
@@ -177,12 +178,18 @@ fn estimate_aiff_bytes(track: &TrackRecord) -> u64 {
 pub fn build_conversion_preview(
     track_ids: &[String],
     target_format: ConversionTargetFormat,
+    for_player_id: Option<&str>,
     tracks: &[TrackRecord],
 ) -> ConversionPreview {
     let selected: HashSet<&str> = track_ids.iter().map(String::as_str).collect();
     let target_ext = target_format.extension();
     let target_label = target_format.label();
     let mut used_in_batch = HashSet::new();
+    let player_profile = for_player_id.and_then(|pid| {
+        players::built_in_profiles()
+            .into_iter()
+            .find(|p| p.id == pid)
+    });
 
     let mut items = Vec::new();
     let mut convert_count = 0usize;
@@ -200,7 +207,12 @@ pub fn build_conversion_preview(
             continue;
         }
 
-        if is_id3_standard_format(&track.format) {
+        let player_incompatible = player_profile
+            .as_ref()
+            .and_then(|prof| players::evaluate_track_with_profile(track, prof).ok())
+            .is_some_and(|r| r.verdict == players::CompatibilityVerdict::Incompatible);
+
+        if is_id3_standard_format(&track.format) && !player_incompatible {
             skip_already_standard_count += 1;
             items.push(ConversionPreviewItem {
                 track_id: track.id.clone(),
@@ -246,11 +258,28 @@ pub fn build_conversion_preview(
             ));
         }
 
-        let (output_path, had_collision) = resolve_in_place_target(
-            Path::new(&track.canonical_path),
-            target_ext,
-            &mut used_in_batch,
-        );
+        let source_path = Path::new(&track.canonical_path);
+        let source_ext = source_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase);
+        let (output_path, had_collision) =
+            if player_incompatible && matches!(source_ext.as_deref(), Some("aiff" | "aif")) {
+                // True in-place replacement when resampling an already-AIFF file.
+                (source_path.to_path_buf(), false)
+            } else {
+                resolve_in_place_target(source_path, target_ext, &mut used_in_batch)
+            };
+        if let (Some(pid), Some(src_sr)) = (for_player_id, track.sample_rate_hz)
+            && let Some(dst_sr) = players::compatible_pcm_sample_rate(pid, src_sr)
+            && dst_sr != src_sr
+        {
+            warnings.push(format!(
+                "Resamples {:.1} kHz → {:.1} kHz (linear-phase sinc filter + peak protection + TPDF dither).",
+                src_sr as f64 / 1000.0,
+                dst_sr as f64 / 1000.0
+            ));
+        }
         if had_collision {
             warnings.push(format!(
                 "A file with that name already exists — will save as {}.",
@@ -335,9 +364,131 @@ struct DecodedAudioMeta {
     duration_secs: f64,
 }
 
+fn write_aiff_16bit_header<W: Write + Seek>(
+    out_file: &mut W,
+    sample_rate: u32,
+    channels: u16,
+    total_frames_u32: u32,
+    sound_data_u32: u32,
+) -> Result<(), String> {
+    let comm_chunk_size = 18u32;
+    let ssnd_chunk_size = 8u32
+        .checked_add(sound_data_u32)
+        .ok_or_else(|| "Decoded audio exceeds the 4 GB AIFF container limit.".to_owned())?;
+    let pad = u32::from(sound_data_u32 % 2 == 1);
+    let form_size = 4u32
+        .checked_add(8 + comm_chunk_size)
+        .and_then(|v| v.checked_add(8 + ssnd_chunk_size + pad))
+        .ok_or_else(|| "Decoded audio exceeds the 4 GB AIFF container limit.".to_owned())?;
+
+    out_file
+        .seek(SeekFrom::Start(0))
+        .and_then(|_| out_file.write_all(b"FORM"))
+        .and_then(|_| out_file.write_all(&form_size.to_be_bytes()))
+        .and_then(|_| out_file.write_all(b"AIFF"))
+        .and_then(|_| out_file.write_all(b"COMM"))
+        .and_then(|_| out_file.write_all(&comm_chunk_size.to_be_bytes()))
+        .and_then(|_| out_file.write_all(&channels.to_be_bytes()))
+        .and_then(|_| out_file.write_all(&total_frames_u32.to_be_bytes()))
+        .and_then(|_| out_file.write_all(&16u16.to_be_bytes()))
+        .and_then(|_| out_file.write_all(&u32_to_aiff_extended(sample_rate)))
+        .and_then(|_| out_file.write_all(b"SSND"))
+        .and_then(|_| out_file.write_all(&ssnd_chunk_size.to_be_bytes()))
+        .and_then(|_| out_file.write_all(&0u32.to_be_bytes()))
+        .and_then(|_| out_file.write_all(&0u32.to_be_bytes()))
+        .and_then(|_| out_file.flush())
+        .map_err(|e| format!("Failed to write AIFF header: {e}"))
+}
+
+fn blackman_harris_window(i: usize, len: usize) -> f64 {
+    let n = (len.saturating_sub(1)) as f64;
+    if n <= 0.0 {
+        return 1.0;
+    }
+    let w = 2.0 * std::f64::consts::PI * (i as f64) / n;
+    0.35875 - 0.48829 * w.cos() + 0.14128 * (2.0 * w).cos() - 0.01168 * (3.0 * w).cos()
+}
+
+fn build_lowpass_sinc_kernel(ratio: f64, taps: usize) -> Vec<f64> {
+    let half = (taps / 2) as isize;
+    // Slight guard below Nyquist prevents aliasing while keeping treble flat.
+    let cutoff = 0.455 * ratio.min(1.0);
+    let mut kernel = Vec::with_capacity(taps);
+    let mut sum = 0.0f64;
+    for i in 0..taps {
+        let x = i as isize - half;
+        let sinc = if x == 0 {
+            2.0 * cutoff
+        } else {
+            let arg = std::f64::consts::PI * x as f64;
+            (2.0 * cutoff * arg).sin() / arg
+        };
+        let coeff = sinc * blackman_harris_window(i, taps);
+        kernel.push(coeff);
+        sum += coeff;
+    }
+    if sum.abs() > 1e-12 {
+        for c in &mut kernel {
+            *c /= sum;
+        }
+    }
+    kernel
+}
+
+fn resample_interleaved_f64(
+    input: &[f32],
+    channels: usize,
+    src_rate: u32,
+    dst_rate: u32,
+) -> Vec<f64> {
+    let src_frames = input.len() / channels;
+    if src_frames == 0 || channels == 0 || src_rate == 0 || dst_rate == 0 {
+        return Vec::new();
+    }
+    let ratio = dst_rate as f64 / src_rate as f64;
+    let dst_frames = ((src_frames as f64) * ratio).round().max(1.0) as usize;
+    let exact_2x_down = src_rate == dst_rate.saturating_mul(2);
+    let taps = if exact_2x_down { 63usize } else { 33usize };
+    let half = (taps / 2) as isize;
+    let kernel = build_lowpass_sinc_kernel(ratio, taps);
+
+    let mut output = vec![0.0f64; dst_frames * channels];
+    for df in 0..dst_frames {
+        let center_f = (df as f64) / ratio;
+        let center = if exact_2x_down {
+            df * 2
+        } else {
+            center_f.round() as usize
+        };
+        let base_out = df * channels;
+        for (k_idx, &coeff) in kernel.iter().enumerate() {
+            let src_idx = center as isize + k_idx as isize - half;
+            let clamped = src_idx.clamp(0, (src_frames - 1) as isize) as usize;
+            let base_in = clamped * channels;
+            for ch in 0..channels {
+                output[base_out + ch] += (input[base_in + ch] as f64) * coeff;
+            }
+        }
+    }
+    output
+}
+
+fn next_tpdf_dither(state: &mut u64) -> f64 {
+    let mut step = || -> f64 {
+        let mut x = *state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *state = x;
+        (x as f64) / (u64::MAX as f64)
+    };
+    (step() - step()) / 32_768.0
+}
+
 fn transcode_to_aiff(
     source_path: &Path,
     temp_path: &Path,
+    target_sample_rate: Option<u32>,
     cancel_flag: &AtomicBool,
 ) -> Result<DecodedAudioMeta, TranscodeError> {
     let file = File::open(source_path).map_err(|e| format!("Unable to open source file: {e}"))?;
@@ -364,7 +515,7 @@ fn transcode_to_aiff(
         .ok_or_else(|| "No decodable audio track found.".to_owned())?;
 
     let track_id = track.id;
-    let sample_rate = track.codec_params.sample_rate.unwrap_or(44_100).max(1);
+    let src_sample_rate = track.codec_params.sample_rate.unwrap_or(44_100).max(1);
     let mut channels = track
         .codec_params
         .channels
@@ -373,6 +524,132 @@ fn transcode_to_aiff(
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| format!("Unable to initialize decoder: {e}"))?;
+
+    let needs_resample = target_sample_rate.is_some_and(|dst| dst != src_sample_rate);
+    let dst_sample_rate = target_sample_rate.unwrap_or(src_sample_rate).max(1);
+
+    if needs_resample {
+        let mut decoded_f32: Vec<f32> = Vec::new();
+        let mut sample_buf: Option<SampleBuffer<f32>> = None;
+        loop {
+            if cancel_flag.load(Ordering::Relaxed) {
+                return Err(TranscodeError::Canceled);
+            }
+            let packet = match format.next_packet() {
+                Ok(packet) => packet,
+                Err(SymphoniaError::IoError(err))
+                    if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+                {
+                    break;
+                }
+                Err(SymphoniaError::ResetRequired) => {
+                    decoder.reset();
+                    continue;
+                }
+                Err(err) => return Err(TranscodeError::Failed(format!("Decode error: {err}"))),
+            };
+            if packet.track_id() != track_id {
+                continue;
+            }
+            let decoded = match decoder.decode(&packet) {
+                Ok(buf) => buf,
+                Err(SymphoniaError::DecodeError(_)) => continue,
+                Err(err) => {
+                    return Err(TranscodeError::Failed(format!(
+                        "Audio decode failed: {err}"
+                    )));
+                }
+            };
+            let spec = *decoded.spec();
+            if channels == 0 {
+                channels = spec.channels.count().max(1) as u16;
+            }
+            let frames = decoded.frames();
+            if frames == 0 {
+                continue;
+            }
+            let buf = sample_buf
+                .get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
+            if buf.capacity() < frames * channels as usize {
+                *buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+            }
+            buf.copy_interleaved_ref(decoded);
+            decoded_f32.extend_from_slice(buf.samples());
+        }
+
+        if decoded_f32.is_empty() || channels == 0 {
+            return Err(TranscodeError::Failed(
+                "Source file decoded zero audio frames.".to_owned(),
+            ));
+        }
+
+        let mut resampled = resample_interleaved_f64(
+            &decoded_f32,
+            channels as usize,
+            src_sample_rate,
+            dst_sample_rate,
+        );
+        // Inter-sample peak protection: apply transparent gain trim only if a hot master exceeds 0 dBFS.
+        let peak = resampled.iter().fold(0.0f64, |m, &s| m.max(s.abs()));
+        if peak > 0.9999 {
+            let gain = 0.9885 / peak;
+            for s in &mut resampled {
+                *s *= gain;
+            }
+        }
+
+        let total_frames = (resampled.len() / channels as usize) as u64;
+        let sound_data_bytes = (resampled.len() as u64) * 2;
+        let sound_data_u32 = u32::try_from(sound_data_bytes).map_err(|_| {
+            TranscodeError::Failed(
+                "Resampled audio exceeds the 4 GB AIFF container limit.".to_owned(),
+            )
+        })?;
+        let total_frames_u32 = u32::try_from(total_frames).map_err(|_| {
+            TranscodeError::Failed(
+                "Resampled frame count exceeds the AIFF container limit.".to_owned(),
+            )
+        })?;
+        let pad = u32::from(sound_data_u32 % 2 == 1);
+
+        let out_file = File::create(temp_path)
+            .map_err(|e| format!("Failed to create temporary AIFF file: {e}"))?;
+        let mut out = BufWriter::new(out_file);
+        out.write_all(&[0u8; 54])
+            .map_err(|e| format!("Failed to initialize temporary AIFF file: {e}"))?;
+
+        let mut rng_state = 0x9E37_79B9_7F4A_7C15u64;
+        for sample in resampled {
+            let dithered = (sample + next_tpdf_dither(&mut rng_state)).clamp(-1.0, 1.0);
+            let q = (dithered * 32_767.0).round() as i16;
+            out.write_all(&q.to_be_bytes())
+                .map_err(|e| format!("Failed to write AIFF audio data: {e}"))?;
+        }
+        if pad == 1 {
+            out.write_all(&[0u8])
+                .map_err(|e| format!("Failed to write AIFF pad byte: {e}"))?;
+        }
+        out.flush()
+            .map_err(|e| format!("Failed to flush AIFF output: {e}"))?;
+        let mut out_file = out
+            .into_inner()
+            .map_err(|e| format!("Failed to finalize AIFF output buffer: {e}"))?;
+        write_aiff_16bit_header(
+            &mut out_file,
+            dst_sample_rate,
+            channels,
+            total_frames_u32,
+            sound_data_u32,
+        )?;
+
+        return Ok(DecodedAudioMeta {
+            sample_rate: dst_sample_rate,
+            channels,
+            duration_secs: total_frames as f64 / dst_sample_rate as f64,
+        });
+    }
+
+    let sample_rate = src_sample_rate;
 
     let out_file = File::create(temp_path)
         .map_err(|e| format!("Failed to create temporary AIFF file: {e}"))?;
@@ -503,6 +780,8 @@ fn copy_metadata_to_aiff(
 ) -> Result<Vec<String>, String> {
     let mut source_title = None;
     let mut source_artist = None;
+    let mut source_album = None;
+    let mut source_year = None;
     let mut source_picture = None;
     let mut genres: Vec<String> = fallback_genres.to_vec();
 
@@ -512,6 +791,8 @@ fn copy_metadata_to_aiff(
     {
         source_title = primary.title().map(|s| s.into_owned());
         source_artist = primary.artist().map(|s| s.into_owned());
+        source_album = primary.album().map(|s| s.into_owned());
+        source_year = primary.year();
         source_picture = primary.pictures().first().cloned();
         if genres.is_empty() {
             for item in primary.get_strings(&ItemKey::Genre) {
@@ -541,6 +822,12 @@ fn copy_metadata_to_aiff(
     if let Some(a) = source_artist.filter(|s| !s.trim().is_empty()) {
         tag.set_artist(a);
     }
+    if let Some(al) = source_album.filter(|s| !s.trim().is_empty()) {
+        tag.set_album(al);
+    }
+    if let Some(y) = source_year {
+        tag.set_year(y);
+    }
     for g in &genres {
         let trimmed = g.trim();
         if !trimmed.is_empty() {
@@ -563,11 +850,12 @@ fn copy_metadata_to_aiff(
 pub fn execute_in_place_conversion(
     track_ids: &[String],
     target_format: ConversionTargetFormat,
+    for_player_id: Option<&str>,
     tracks: &[TrackRecord],
     cancel_flag: &AtomicBool,
 ) -> (ConversionReport, Vec<ConvertedTrackUpdate>) {
     cancel_flag.store(false, Ordering::Relaxed);
-    let preview = build_conversion_preview(track_ids, target_format, tracks);
+    let preview = build_conversion_preview(track_ids, target_format, for_player_id, tracks);
     let track_by_id: std::collections::HashMap<&str, &TrackRecord> =
         tracks.iter().map(|t| (t.id.as_str(), t)).collect();
 
@@ -641,7 +929,17 @@ pub fn execute_in_place_conversion(
                 );
                 let temp_path = out_path.with_file_name(temp_name);
 
-                let meta = match transcode_to_aiff(source_path, &temp_path, cancel_flag) {
+                let target_sample_rate = for_player_id.and_then(|pid| {
+                    track
+                        .sample_rate_hz
+                        .and_then(|sr| players::compatible_pcm_sample_rate(pid, sr))
+                });
+                let meta = match transcode_to_aiff(
+                    source_path,
+                    &temp_path,
+                    target_sample_rate,
+                    cancel_flag,
+                ) {
                     Ok(m) => m,
                     Err(TranscodeError::Canceled) => {
                         let _ = fs::remove_file(&temp_path);
@@ -806,4 +1104,89 @@ pub fn execute_in_place_conversion(
         items,
     };
     (report, updates)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_test_aiff_sine(path: &Path, sample_rate: u32, secs: f64, amplitude: f64) {
+        let frames = (sample_rate as f64 * secs).round() as u32;
+        let channels = 2u16;
+        let sound_data_bytes = frames * u32::from(channels) * 2;
+        let mut file = File::create(path).unwrap();
+        file.write_all(&[0u8; 54]).unwrap();
+        for f in 0..frames {
+            let t = f as f64 / sample_rate as f64;
+            let val = ((2.0 * std::f64::consts::PI * 1000.0 * t).sin() * amplitude * 32_767.0)
+                .round() as i16;
+            file.write_all(&val.to_be_bytes()).unwrap();
+            file.write_all(&val.to_be_bytes()).unwrap();
+        }
+        write_aiff_16bit_header(&mut file, sample_rate, channels, frames, sound_data_bytes)
+            .unwrap();
+    }
+
+    #[test]
+    fn resamples_96khz_aiff_to_48khz_for_xdj700_without_clipping() {
+        let dir = std::env::temp_dir().join("gordium-convert-tests");
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join(format!("hot-96k-{}.aiff", uuid::Uuid::new_v4()));
+        write_test_aiff_sine(&path, 96_000, 0.25, 0.99);
+
+        let probed_before = read_track_metadata(&path);
+        let track = TrackRecord {
+            id: "t96".to_owned(),
+            canonical_path: path.to_string_lossy().into_owned(),
+            root_id: "r1".to_owned(),
+            filename: path.file_name().unwrap().to_string_lossy().into_owned(),
+            folder_path: dir.to_string_lossy().into_owned(),
+            title: Some("Hot Sine".to_owned()),
+            artist: None,
+            mix: None,
+            release_album: None,
+            label: None,
+            year: None,
+            bpm: None,
+            musical_key: None,
+            source_links: Vec::new(),
+            playback_reports: Vec::new(),
+            duration_secs: probed_before.duration_secs,
+            format: "AIFF".to_owned(),
+            detected_container: probed_before.detected_container,
+            extension_mismatch: false,
+            codec: probed_before.codec,
+            sample_rate_hz: probed_before.sample_rate_hz,
+            bit_depth: probed_before.bit_depth,
+            bitrate_kbps: probed_before.bitrate_kbps,
+            bitrate_kind: probed_before.bitrate_kind,
+            channels: probed_before.channels,
+            artwork_data_url: None,
+            original_genres: vec!["Techno".to_owned()],
+            previous_original_genres: None,
+            source_tags_changed: false,
+            approved_genre_id: None,
+            swipe_deferred: false,
+            availability: TrackAvailability::Available,
+            file_size: probed_before.file_size,
+            modified_ms: probed_before.modified_ms,
+        };
+
+        let cancel = AtomicBool::new(false);
+        let id = track.id.clone();
+        let (report, updates) = execute_in_place_conversion(
+            std::slice::from_ref(&id),
+            ConversionTargetFormat::Aiff,
+            Some("xdj-700"),
+            &[track],
+            &cancel,
+        );
+
+        let _ = fs::remove_file(&path);
+        assert_eq!(report.verified_count, 1, "report: {:?}", report.items);
+        let upd = &updates[0];
+        assert_eq!(upd.sample_rate_hz, Some(48_000));
+        assert_eq!(upd.preserved_genres, vec!["Techno".to_owned()]);
+        assert!((upd.duration_secs.unwrap_or(0.0) - 0.25).abs() < 0.05);
+    }
 }

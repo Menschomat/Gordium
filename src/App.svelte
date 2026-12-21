@@ -346,15 +346,17 @@
   function handlePreviewConvert(
     trackIds: string[],
     targetFormat: ConversionTargetFormat,
+    forPlayerId?: string | null,
   ): Promise<ConversionPreview | null> {
-    return runAction(() => previewConvertTracks(trackIds, targetFormat));
+    return runAction(() => previewConvertTracks(trackIds, targetFormat, forPlayerId));
   }
 
   async function handleRunConvert(
     trackIds: string[],
     targetFormat: ConversionTargetFormat,
+    forPlayerId?: string | null,
   ): Promise<ConversionReport | null> {
-    const res = await runAction(() => convertTracksInPlace(trackIds, targetFormat));
+    const res = await runAction(() => convertTracksInPlace(trackIds, targetFormat, forPlayerId));
     if (!res) return null;
     const [report, next] = res;
     snapshot = next;

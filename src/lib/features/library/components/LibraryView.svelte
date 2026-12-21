@@ -61,10 +61,12 @@
     onPreviewConvert: (
       trackIds: string[],
       targetFormat: ConversionTargetFormat,
+      forPlayerId?: string | null,
     ) => Promise<ConversionPreview | null>;
     onRunConvert: (
       trackIds: string[],
       targetFormat: ConversionTargetFormat,
+      forPlayerId?: string | null,
     ) => Promise<ConversionReport | null>;
     onCancelConvert: () => Promise<void>;
     onSuggestMetadata: (trackId: string) => Promise<ParsedMetadataSuggestion | null>;
@@ -160,6 +162,7 @@
   let showPathInput = $state(false);
   let showFolderManager = $state(false);
   let convertTrackIds = $state<string[] | null>(null);
+  let convertForPlayer = $state(false);
   let metadataTrackId = $state<string | null>(null);
   let batchMbTrackIds = $state<string[] | null>(null);
   let pendingTrashTrack = $state<ResolvedTrackView | null>(null);
@@ -798,7 +801,7 @@
               onSelectRoot(e.currentTarget.value);
               selectedFolderPath = '';
             }}
-            class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs dark:border-neutral-700 dark:bg-neutral-900"
+            class="py-1.5 text-xs"
           >
             <option value="">All folders ({snapshot.roots.length})</option>
             {#each snapshot.roots as root (root.id)}
@@ -813,7 +816,7 @@
             id="library-genre-filter"
             value={selectedGenreId}
             onchange={(e) => onSelectGenre(e.currentTarget.value)}
-            class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs dark:border-neutral-700 dark:bg-neutral-900"
+            class="py-1.5 text-xs"
           >
             <option value="">All genres</option>
             {#each snapshot.genres as g (g.id)}
@@ -948,7 +951,14 @@
               ? (compatibilityByTrackId.get(activeTrack.id) ?? null)
               : null}
             onEditMetadata={(id) => (metadataTrackId = id)}
-            onConvertTrack={(id) => (convertTrackIds = [id])}
+            onConvertTrack={(id) => {
+              convertForPlayer = false;
+              convertTrackIds = [id];
+            }}
+            onMakeCompatible={(id) => {
+              convertForPlayer = true;
+              convertTrackIds = [id];
+            }}
             {onRetryTrack}
             onTrashTrack={onTrashTrack
               ? (id) => {
@@ -987,10 +997,14 @@
   <ConvertFormatModal
     trackIds={convertTrackIds}
     {isBusy}
+    forPlayerProfile={convertForPlayer ? activePlayerProfile : null}
     {onPreviewConvert}
     {onRunConvert}
     {onCancelConvert}
-    onClose={() => (convertTrackIds = null)}
+    onClose={() => {
+      convertTrackIds = null;
+      convertForPlayer = false;
+    }}
   />
 {/if}
 

@@ -187,6 +187,27 @@ fn format_rates_list(rates: &[u32]) -> String {
         .join(", ")
 }
 
+pub fn compatible_pcm_sample_rate(profile_id: &str, src_rate: u32) -> Option<u32> {
+    let limits = limits_for_profile(profile_id)?;
+    let allowed = &limits.pcm_sample_rates;
+    if allowed.contains(&src_rate) {
+        return Some(src_rate);
+    }
+    if src_rate == 96_000 && allowed.contains(&48_000) {
+        return Some(48_000);
+    }
+    if src_rate == 88_200 && allowed.contains(&44_100) {
+        return Some(44_100);
+    }
+    if src_rate.is_multiple_of(48_000) && allowed.contains(&48_000) {
+        return Some(48_000);
+    }
+    if allowed.contains(&44_100) {
+        return Some(44_100);
+    }
+    allowed.first().copied()
+}
+
 #[cfg(test)]
 pub fn evaluate_track_for_player(
     track: &TrackRecord,
@@ -362,7 +383,13 @@ pub fn evaluate_track_with_profile(
             (limits.min_aac_kbps, limits.max_aac_kbps)
         };
         if let Some(br) = track.bitrate_kbps {
-            if br >= min_br && br <= max_br {
+            // Average bitrate headers can round 1–2 kbps above the 320 kbps MPEG-1 Layer III frame cap.
+            let effective_max = if is_mp3 && track.bitrate_kind.as_deref() == Some("average") {
+                max_br.saturating_add(2)
+            } else {
+                max_br
+            };
+            if br >= min_br && br <= effective_max {
                 checks.push(RuleCheckResult {
                     field: "Bitrate".to_owned(),
                     status: CheckStatus::Pass,
@@ -429,4 +456,51 @@ pub fn evaluate_track_with_profile(
         source_url: profile.source_url.clone(),
         checked_date: profile.checked_date.clone(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mp3_321_average_bitrate_rounding_passes_xdj700() {
+        let track = TrackRecord {
+            id: "t1".to_owned(),
+            canonical_path: "/tmp/test.mp3".to_owned(),
+            root_id: "r1".to_owned(),
+            filename: "test.mp3".to_owned(),
+            folder_path: "/tmp".to_owned(),
+            title: None,
+            artist: None,
+            mix: None,
+            release_album: None,
+            label: None,
+            year: None,
+            bpm: None,
+            musical_key: None,
+            source_links: Vec::new(),
+            playback_reports: Vec::new(),
+            duration_secs: Some(200.0),
+            format: "MP3".to_owned(),
+            detected_container: Some("MP3".to_owned()),
+            extension_mismatch: false,
+            codec: Some("MP3".to_owned()),
+            sample_rate_hz: Some(48_000),
+            bit_depth: None,
+            bitrate_kbps: Some(321),
+            bitrate_kind: Some("average".to_owned()),
+            channels: Some(2),
+            artwork_data_url: None,
+            original_genres: Vec::new(),
+            previous_original_genres: None,
+            source_tags_changed: false,
+            approved_genre_id: None,
+            swipe_deferred: false,
+            availability: TrackAvailability::Available,
+            file_size: 8_000_000,
+            modified_ms: None,
+        };
+        let report = evaluate_track_for_player(&track, "xdj-700").expect("evaluation succeeds");
+        assert_eq!(report.verdict, CompatibilityVerdict::MeetsSpecs);
+    }
 }

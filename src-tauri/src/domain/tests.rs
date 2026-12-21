@@ -561,7 +561,11 @@ fn acceptance_wav_locking_and_in_place_aiff_conversion() {
 
     // Preview conversion lists the locked WAV and its non-standard tags.
     let preview = store
-        .preview_convert_tracks(std::slice::from_ref(&wav.id), ConversionTargetFormat::Aiff)
+        .preview_convert_tracks(
+            std::slice::from_ref(&wav.id),
+            ConversionTargetFormat::Aiff,
+            None,
+        )
         .unwrap();
     assert_eq!(preview.convert_count, 1);
     assert_eq!(
@@ -575,6 +579,7 @@ fn acceptance_wav_locking_and_in_place_aiff_conversion() {
         .convert_tracks_in_place(
             std::slice::from_ref(&wav.id),
             ConversionTargetFormat::Aiff,
+            None,
             &cancel,
         )
         .unwrap();
