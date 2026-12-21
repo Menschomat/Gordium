@@ -15,7 +15,7 @@
     type ResolvedTrackView,
     type TrackCompatibilityReport,
   } from '$lib/features/workspace/api/workspace';
-  import { genreDisplayLabel, trackDisplayTitle } from '$lib/features/workspace/state/helpers';
+  import { resolutionDisplay, trackDisplayTitle } from '$lib/features/workspace/state/helpers';
 
   interface Props {
     track: ResolvedTrackView | null;
@@ -107,35 +107,7 @@
   }
 
   function effectiveGenreText(t: ResolvedTrackView): { text: string; tone: string } {
-    const res = t.resolution;
-    if (res.kind === 'approved') {
-      const g = genreById.get(res.genreId);
-      return {
-        text: g ? genreDisplayLabel(g) : 'Approved',
-        tone: 'text-emerald-700 dark:text-emerald-300',
-      };
-    }
-    if (res.kind === 'matched') {
-      const g = genreById.get(res.genreId);
-      const via = res.via === 'exact_tag' ? 'tag' : res.via === 'alias' ? 'alias' : 'broad mapping';
-      return {
-        text: g ? `${genreDisplayLabel(g)} (${via})` : via,
-        tone: 'text-emerald-700/90 dark:text-emerald-300/90',
-      };
-    }
-    if (res.kind === 'missing') {
-      return {
-        text: t.swipeDeferred ? 'Missing (Later)' : 'Missing (Fresh)',
-        tone: 'text-amber-700 dark:text-amber-300',
-      };
-    }
-    if (res.kind === 'conflict') {
-      return { text: 'Conflict — review', tone: 'text-amber-700 dark:text-amber-300' };
-    }
-    if (res.kind === 'locked_format') {
-      return { text: 'Locked — convert to AIFF', tone: 'text-amber-700 dark:text-amber-300' };
-    }
-    return { text: 'Unrecognized — review', tone: 'text-amber-700 dark:text-amber-300' };
+    return resolutionDisplay(t, genreById);
   }
 </script>
 
@@ -156,14 +128,16 @@
       onclick={onClose}
       aria-label="Hide inspector"
       title="Hide inspector"
-      class="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+      class="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
     >
       <X size={14} aria-hidden="true" />
     </button>
   </div>
 
   {#if !track}
-    <div class="flex flex-1 items-center justify-center p-4 text-center text-xs text-neutral-500">
+    <div
+      class="flex flex-1 items-center justify-center p-4 text-center text-xs text-neutral-500 dark:text-neutral-400"
+    >
       Select a track to inspect its stream properties, tags, and findings.
     </div>
   {:else}
@@ -209,7 +183,9 @@
       <!-- Actionable findings (separate from playback) -->
       {#if track.format.toUpperCase() === 'WAV' || track.extensionMismatch || track.availability.status !== 'available'}
         <div class="flex flex-col gap-2">
-          <h3 class="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">
+          <h3
+            class="text-2xs font-semibold tracking-wide text-neutral-500 uppercase dark:text-neutral-400"
+          >
             Findings
           </h3>
 
@@ -227,7 +203,7 @@
                   type="button"
                   disabled={isBusy}
                   onclick={() => onConvertTrack(track.id)}
-                  class="mt-2 rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-500 disabled:opacity-50"
+                  class="mt-2 rounded-md bg-amber-600 px-2.5 py-1 text-2xs font-medium text-white hover:bg-amber-500 disabled:opacity-50"
                 >
                   Convert to AIFF
                 </button>
@@ -257,7 +233,7 @@
                 type="button"
                 disabled={isBusy}
                 onclick={() => onRetryTrack(track.id)}
-                class="mt-2 rounded-md border border-red-500/40 px-2 py-0.5 text-[11px] font-medium hover:bg-red-500/15"
+                class="mt-2 rounded-md border border-red-500/40 px-2 py-0.5 text-2xs font-medium hover:bg-red-500/15"
               >
                 Retry
               </button>
@@ -275,7 +251,11 @@
 
       <!-- Genre & Tags -->
       <div class="flex flex-col gap-1.5">
-        <h3 class="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">Tags</h3>
+        <h3
+          class="text-2xs font-semibold tracking-wide text-neutral-500 uppercase dark:text-neutral-400"
+        >
+          Tags
+        </h3>
         <dl class="grid grid-cols-[90px_1fr] gap-y-1.5">
           <dt class="text-neutral-500 dark:text-neutral-400">Effective</dt>
           <dd class={`font-medium ${effectiveGenreText(track).tone}`}>
@@ -288,7 +268,7 @@
             {:else}
               {track.originalGenres.join('; ')}
               {#if track.id3Locked}
-                <span class="ml-1 rounded bg-neutral-500/15 px-1 py-0.5 text-[10px]">
+                <span class="ml-1 rounded bg-neutral-500/15 px-1 py-0.5 text-2xs">
                   non-standard
                 </span>
               {/if}
@@ -308,7 +288,9 @@
       <!-- Stream properties -->
       <div class="flex flex-col gap-1.5">
         <div class="flex items-center justify-between">
-          <h3 class="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">
+          <h3
+            class="text-2xs font-semibold tracking-wide text-neutral-500 uppercase dark:text-neutral-400"
+          >
             Stream properties
           </h3>
           <button
@@ -317,7 +299,7 @@
             aria-label="Refresh"
             title="Refresh stream metadata and tags"
             onclick={() => onRetryTrack(track.id)}
-            class="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 disabled:opacity-40 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+            class="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 disabled:opacity-40 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
           >
             <ArrowsClockwise size={14} aria-hidden="true" />
           </button>
@@ -360,7 +342,9 @@
       <!-- Metadata & Source links -->
       {#if track.mix || track.releaseAlbum || track.label || track.year || track.bpm || track.musicalKey || track.sourceLinks.length > 0}
         <div class="flex flex-col gap-1.5">
-          <h3 class="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">
+          <h3
+            class="text-2xs font-semibold tracking-wide text-neutral-500 uppercase dark:text-neutral-400"
+          >
             Details
           </h3>
           <dl class="grid grid-cols-[90px_1fr] gap-y-1.5 tabular-nums">
@@ -402,18 +386,20 @@
       {#if playerProfile && compatibility}
         <div class="flex flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
-            <h3 class="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">
+            <h3
+              class="text-2xs font-semibold tracking-wide text-neutral-500 uppercase dark:text-neutral-400"
+            >
               {playerProfile.name}
             </h3>
             <span
-              class={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${verdictBadge(compatibility.verdict).cls}`}
+              class={`rounded-full px-2 py-0.5 text-2xs font-semibold ${verdictBadge(compatibility.verdict).cls}`}
             >
               {verdictBadge(compatibility.verdict).label}
             </span>
           </div>
-          <p class="text-[11px] text-neutral-600 dark:text-neutral-400">{compatibility.summary}</p>
+          <p class="text-2xs text-neutral-600 dark:text-neutral-400">{compatibility.summary}</p>
           <ul
-            class="divide-y divide-neutral-200/80 rounded-lg border border-neutral-200 text-[11px] dark:divide-neutral-800/80 dark:border-neutral-800"
+            class="divide-y divide-neutral-200/80 rounded-lg border border-neutral-200 text-2xs dark:divide-neutral-800/80 dark:border-neutral-800"
           >
             {#each compatibility.checks as check (check.field)}
               <li class="px-2.5 py-1.5">
@@ -431,22 +417,22 @@
                     {check.observed}
                   </span>
                 </div>
-                <div class="text-neutral-500">Req: {check.requirement}</div>
+                <div class="text-neutral-500 dark:text-neutral-400">Req: {check.requirement}</div>
                 {#if check.nextAction}
                   <div class="mt-0.5 text-amber-800 dark:text-amber-200">{check.nextAction}</div>
                 {/if}
               </li>
             {/each}
           </ul>
-          <p class="text-[10px] text-neutral-500">
+          <p class="text-2xs text-neutral-500 dark:text-neutral-400">
             Source: {compatibility.sourceTitle} (checked {compatibility.checkedDate})
           </p>
 
           <!-- Compact manual deck observation -->
           <div class="pt-0.5">
             {#if !showObservationEditor}
-              <div class="flex items-center justify-between gap-2 text-[11px]">
-                <span class="text-neutral-500">
+              <div class="flex items-center justify-between gap-2 text-2xs">
+                <span class="text-neutral-500 dark:text-neutral-400">
                   Deck test:
                   <span
                     class={currentReport?.status === 'failed_to_load' ||
@@ -465,7 +451,7 @@
                 <button
                   type="button"
                   onclick={() => (showObservationEditor = true)}
-                  class="text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
+                  class="text-neutral-500 underline hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
                 >
                   Log
                 </button>
@@ -475,13 +461,15 @@
                 class="space-y-1.5 rounded-lg border border-neutral-200 bg-neutral-50/60 p-2.5 dark:border-neutral-800 dark:bg-neutral-950/50"
               >
                 <div class="flex items-center justify-between">
-                  <span class="text-[10px] font-semibold tracking-wide text-neutral-500 uppercase">
+                  <span
+                    class="text-2xs font-semibold tracking-wide text-neutral-500 uppercase dark:text-neutral-400"
+                  >
                     Log deck test
                   </span>
                   <button
                     type="button"
                     onclick={() => (showObservationEditor = false)}
-                    class="text-[10px] text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
+                    class="text-2xs text-neutral-500 underline hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
                   >
                     Cancel
                   </button>
@@ -489,7 +477,7 @@
                 <select
                   aria-label="Deck playback status"
                   bind:value={reportStatus}
-                  class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
+                  class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-2xs dark:border-neutral-700 dark:bg-neutral-900"
                 >
                   <option value="not_tested">Not tested</option>
                   <option value="played_ok">Played successfully</option>
@@ -501,14 +489,14 @@
                   aria-label="Player firmware"
                   bind:value={reportFirmware}
                   placeholder="Firmware (optional)"
-                  class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
+                  class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-2xs dark:border-neutral-700 dark:bg-neutral-900"
                 />
                 <input
                   type="text"
                   aria-label="Observation notes"
                   bind:value={reportNotes}
                   placeholder="Notes (optional)"
-                  class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
+                  class="w-full rounded border border-neutral-300 bg-white px-2 py-1 text-2xs dark:border-neutral-700 dark:bg-neutral-900"
                 />
                 <button
                   type="button"
@@ -523,7 +511,7 @@
                     );
                     showObservationEditor = false;
                   }}
-                  class="w-full rounded-md bg-amber-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-amber-500 disabled:opacity-45"
+                  class="w-full rounded-md bg-amber-600 px-2 py-1 text-2xs font-medium text-white hover:bg-amber-500 disabled:opacity-45"
                 >
                   Save
                 </button>
@@ -535,8 +523,12 @@
 
       <!-- Path -->
       <div class="flex flex-col gap-1">
-        <h3 class="text-[11px] font-semibold tracking-wide text-neutral-500 uppercase">Path</h3>
-        <p class="font-mono text-[11px] break-all text-neutral-600 dark:text-neutral-400">
+        <h3
+          class="text-2xs font-semibold tracking-wide text-neutral-500 uppercase dark:text-neutral-400"
+        >
+          Path
+        </h3>
+        <p class="font-mono text-2xs break-all text-neutral-600 dark:text-neutral-400">
           {track.canonicalPath}
         </p>
       </div>

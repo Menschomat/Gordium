@@ -15,6 +15,7 @@
     trackDisplayTitle,
     type SwipeMode,
   } from '$lib/features/workspace/state/helpers';
+  import Modal from '$lib/ui/Modal.svelte';
   import WaveformPlayer from './WaveformPlayer.svelte';
 
   interface Props {
@@ -64,9 +65,7 @@
   let showUnavailable = $state(false);
 
   // Audio shortcut signals
-  let playSignal = $state(0);
-  let replaySignal = $state(0);
-  let nextSectionSignal = $state(0);
+  let waveformPlayer: ReturnType<typeof WaveformPlayer> | undefined = $state();
 
   // Drag / swipe gesture state
   let dragOffsetX = $state(0);
@@ -339,16 +338,16 @@
 
     if (event.key === ' ') {
       event.preventDefault();
-      playSignal += 1;
+      void waveformPlayer?.togglePlay();
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
       void handleDefer();
     } else if (event.key.toLowerCase() === 'r') {
       event.preventDefault();
-      replaySignal += 1;
+      void waveformPlayer?.replayExcerpt();
     } else if (event.key.toLowerCase() === 'n') {
       event.preventDefault();
-      nextSectionSignal += 1;
+      void waveformPlayer?.jumpToAnotherSection();
     } else if (event.key.toLowerCase() === 'g') {
       event.preventDefault();
       isPickerOpen = true;
@@ -496,7 +495,7 @@
       {#if reviewedCount > 0}
         <dl class="mt-4 grid grid-cols-3 gap-3 text-sm">
           <div class="rounded-lg bg-neutral-100 px-4 py-2 dark:bg-neutral-800">
-            <dt class="text-xs text-neutral-500">Reviewed</dt>
+            <dt class="text-xs text-neutral-500 dark:text-neutral-400">Reviewed</dt>
             <dd class="font-semibold tabular-nums">{reviewedCount}</dd>
           </div>
           <div class="rounded-lg bg-emerald-500/10 px-4 py-2">
@@ -564,7 +563,7 @@
       onpointerup={handleCardPointerUp}
       onpointercancel={handleCardPointerUp}
       style={`transform: translateX(${dragOffsetX}px) rotate(${dragOffsetX * 0.02}deg);`}
-      class="relative cursor-grab rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm transition-transform active:cursor-grabbing motion-reduce:transform-none motion-reduce:transition-none dark:border-neutral-800 dark:bg-neutral-900"
+      class={`relative cursor-grab rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm active:cursor-grabbing motion-reduce:transform-none motion-reduce:transition-none dark:border-neutral-800 dark:bg-neutral-900 ${dragActive ? '' : 'transition-transform'}`}
     >
       <div class="flex items-start gap-4">
         {#if currentTrack.artworkDataUrl}
@@ -590,12 +589,10 @@
 
       <div class="mt-5">
         <WaveformPlayer
+          bind:this={waveformPlayer}
           trackId={currentTrack.id}
           durationHint={currentTrack.durationSecs}
           autoPlayRequested={keepPlayingNext}
-          {playSignal}
-          {replaySignal}
-          {nextSectionSignal}
           onPlaybackStateChange={(playing) => (keepPlayingNext = playing)}
           onSkipRequested={() => void handleDefer()}
         />
@@ -614,7 +611,7 @@
           >
             <span class="truncate">{genreDisplayLabel(genre)}</span>
             <kbd
-              class="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] font-normal text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400"
+              class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs font-normal text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400"
             >
               {index + 1}
             </kbd>
@@ -677,7 +674,11 @@
       </div>
 
       {#if lastActionFeedback}
-        <p role="status" aria-live="polite" class="text-center text-xs text-neutral-500">
+        <p
+          role="status"
+          aria-live="polite"
+          class="text-center text-xs text-neutral-500 dark:text-neutral-400"
+        >
           {lastActionFeedback}
         </p>
       {/if}
@@ -686,143 +687,118 @@
 </div>
 
 {#if pendingTrashTrack}
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="trash-confirm-title"
+  <Modal
+    title="Move song to Trash?"
+    titleId="trash-confirm-title"
+    maxWidth="max-w-md"
+    onClose={() => (pendingTrashTrack = null)}
   >
-    <div
-      class="w-full max-w-md rounded-xl border border-neutral-200 bg-white p-5 shadow-xl dark:border-neutral-800 dark:bg-neutral-900"
+    <p class="text-sm font-medium text-neutral-900 dark:text-neutral-100">
+      {trackDisplayTitle(pendingTrashTrack)}
+    </p>
+    <p
+      class="mt-1 rounded-md bg-neutral-100 px-2.5 py-1.5 font-mono text-2xs break-all text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
     >
-      <h3
-        id="trash-confirm-title"
-        class="text-base font-semibold text-neutral-900 dark:text-neutral-100"
+      {pendingTrashTrack.canonicalPath}
+    </p>
+    <p
+      role="alert"
+      class="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-800 dark:text-red-200"
+    >
+      This moves the original audio file to your OS Trash and removes it from Gordium. You can
+      recover it from Trash, but Gordium's Undo button cannot restore trashed files.
+    </p>
+
+    {#snippet footer()}
+      <button
+        type="button"
+        onclick={() => (pendingTrashTrack = null)}
+        class="rounded-lg border border-neutral-300 px-3.5 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
       >
-        Move song to Trash?
-      </h3>
-      <p class="mt-2 text-sm font-medium text-neutral-900 dark:text-neutral-100">
-        {trackDisplayTitle(pendingTrashTrack)}
-      </p>
-      <p
-        class="mt-1 rounded-md bg-neutral-100 px-2.5 py-1.5 font-mono text-[11px] break-all text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+        Cancel
+      </button>
+      <button
+        type="button"
+        disabled={actionLock || isBusy}
+        onclick={() => void handleConfirmTrash()}
+        class="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
       >
-        {pendingTrashTrack.canonicalPath}
-      </p>
-      <p
-        role="alert"
-        class="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-800 dark:text-red-200"
-      >
-        This moves the original audio file to your OS Trash and removes it from Gordium. You can
-        recover it from Trash, but Gordium's Undo button cannot restore trashed files.
-      </p>
-      <div class="mt-4 flex items-center justify-end gap-2">
-        <button
-          type="button"
-          onclick={() => (pendingTrashTrack = null)}
-          class="rounded-lg border border-neutral-300 px-3.5 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          disabled={actionLock || isBusy}
-          onclick={() => void handleConfirmTrash()}
-          class="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-500 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none disabled:opacity-50"
-        >
-          Move to Trash
-        </button>
-      </div>
-    </div>
-  </div>
+        Move to Trash
+      </button>
+    {/snippet}
+  </Modal>
 {/if}
 
 {#if isPinEditorOpen}
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-    role="dialog"
-    aria-modal="true"
-    aria-label="Configure pinned genres"
+  <Modal
+    title="Pinned genre buttons (up to 6)"
+    titleId="pin-editor-title"
+    maxWidth="max-w-md"
+    onClose={() => (isPinEditorOpen = false)}
   >
-    <div
-      class="w-full max-w-md rounded-xl border border-neutral-200 bg-white p-4 shadow-xl dark:border-neutral-800 dark:bg-neutral-900"
-    >
-      <h3 class="text-sm font-semibold">Pinned genre buttons (up to 6)</h3>
-      <ul class="mt-3 max-h-64 space-y-1 overflow-y-auto text-sm">
-        {#each snapshot.genres as g (g.id)}
-          <li>
-            <label
-              class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800"
-            >
-              <input
-                type="checkbox"
-                checked={snapshot.pinnedGenreIds.includes(g.id)}
-                onchange={() => void togglePin(g.id)}
-                class="accent-amber-600"
-              />
-              <span>{g.fullPath}</span>
-            </label>
-          </li>
-        {/each}
-      </ul>
-      <div class="mt-4 flex justify-end">
-        <button
-          type="button"
-          onclick={() => (isPinEditorOpen = false)}
-          class="rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-neutral-100 dark:text-neutral-950"
-        >
-          Done
-        </button>
-      </div>
-    </div>
-  </div>
+    <ul class="max-h-64 space-y-1 overflow-y-auto text-sm">
+      {#each snapshot.genres as g (g.id)}
+        <li>
+          <label
+            class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          >
+            <input
+              type="checkbox"
+              checked={snapshot.pinnedGenreIds.includes(g.id)}
+              onchange={() => void togglePin(g.id)}
+              class="accent-amber-600"
+            />
+            <span>{g.fullPath}</span>
+          </label>
+        </li>
+      {/each}
+    </ul>
+
+    {#snippet footer()}
+      <button
+        type="button"
+        onclick={() => (isPinEditorOpen = false)}
+        class="rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-neutral-100 dark:text-neutral-950"
+      >
+        Done
+      </button>
+    {/snippet}
+  </Modal>
 {/if}
 
 {#if isPickerOpen}
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-    role="dialog"
-    aria-modal="true"
-    aria-label="All genres"
+  <Modal
+    title="Assign genre"
+    titleId="assign-genre-title"
+    maxWidth="max-w-md"
+    onClose={() => {
+      isPickerOpen = false;
+      pickerSearch = '';
+    }}
   >
-    <div
-      class="w-full max-w-md rounded-xl border border-neutral-200 bg-white p-4 shadow-xl dark:border-neutral-800 dark:bg-neutral-900"
-    >
-      <h3 class="text-sm font-semibold">Assign genre</h3>
-      <label for="swipe-genre-search" class="sr-only">Search genres</label>
-      <input
-        id="swipe-genre-search"
-        type="search"
-        bind:value={pickerSearch}
-        placeholder="Type to search genres…"
-        class="mt-3 w-full rounded-lg border border-neutral-300 bg-transparent px-3 py-2 text-sm dark:border-neutral-700"
-      />
-      <ul class="mt-3 max-h-64 divide-y divide-neutral-200 overflow-y-auto dark:divide-neutral-800">
-        {#each filteredPickerGenres as g (g.id)}
-          <li>
-            <button
-              type="button"
-              onclick={() => void handleAssign(g.id)}
-              class="flex w-full items-center justify-between px-2 py-2 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
-            >
-              <span>{g.fullPath}</span>
-              <span class="text-xs text-neutral-500 tabular-nums">{g.inclusiveCount}</span>
-            </button>
-          </li>
-        {/each}
-      </ul>
-      <div class="mt-4 flex justify-end">
-        <button
-          type="button"
-          onclick={() => {
-            isPickerOpen = false;
-            pickerSearch = '';
-          }}
-          class="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs dark:border-neutral-700"
-        >
-          Close
-        </button>
-      </div>
-    </div>
-  </div>
+    <label for="swipe-genre-search" class="sr-only">Search genres</label>
+    <input
+      id="swipe-genre-search"
+      type="search"
+      bind:value={pickerSearch}
+      placeholder="Type to search genres…"
+      class="w-full rounded-lg border border-neutral-300 bg-transparent px-3 py-2 text-sm dark:border-neutral-700"
+    />
+    <ul class="mt-3 max-h-64 divide-y divide-neutral-200 overflow-y-auto dark:divide-neutral-800">
+      {#each filteredPickerGenres as g (g.id)}
+        <li>
+          <button
+            type="button"
+            onclick={() => void handleAssign(g.id)}
+            class="flex w-full items-center justify-between px-2 py-2 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          >
+            <span>{g.fullPath}</span>
+            <span class="text-xs text-neutral-500 tabular-nums dark:text-neutral-400">
+              {g.inclusiveCount}
+            </span>
+          </button>
+        </li>
+      {/each}
+    </ul>
+  </Modal>
 {/if}

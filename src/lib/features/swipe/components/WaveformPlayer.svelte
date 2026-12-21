@@ -11,25 +11,14 @@
     trackId: string;
     durationHint: number | null;
     autoPlayRequested: boolean;
-    playSignal?: number;
-    replaySignal?: number;
-    nextSectionSignal?: number;
     onPlaybackStateChange?: (playing: boolean) => void;
     onSkipRequested?: () => void;
   }
 
   const EXCERPT_SECS = 20;
 
-  let {
-    trackId,
-    durationHint,
-    autoPlayRequested,
-    playSignal = 0,
-    replaySignal = 0,
-    nextSectionSignal = 0,
-    onPlaybackStateChange,
-    onSkipRequested,
-  }: Props = $props();
+  let { trackId, durationHint, autoPlayRequested, onPlaybackStateChange, onSkipRequested }: Props =
+    $props();
 
   let audioEl = $state<HTMLAudioElement | null>(null);
   let currentStreamUrl: string | null = null;
@@ -144,31 +133,6 @@
         audioEl.pause();
       }
     };
-  });
-
-  // React to parent keyboard signals without hijacking text input.
-  let lastPlaySignal = 0;
-  $effect(() => {
-    if (playSignal > lastPlaySignal) {
-      lastPlaySignal = playSignal;
-      void togglePlay();
-    }
-  });
-
-  let lastReplaySignal = 0;
-  $effect(() => {
-    if (replaySignal > lastReplaySignal) {
-      lastReplaySignal = replaySignal;
-      void replayExcerpt();
-    }
-  });
-
-  let lastNextSectionSignal = 0;
-  $effect(() => {
-    if (nextSectionSignal > lastNextSectionSignal) {
-      lastNextSectionSignal = nextSectionSignal;
-      void jumpToAnotherSection();
-    }
   });
 
   $effect(() => {
@@ -339,7 +303,7 @@
     class="relative flex h-20 w-full cursor-pointer items-center overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100 px-2 select-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:border-neutral-800 dark:bg-neutral-950"
   >
     {#if waveform && waveform.peaks.length > 0}
-      <div class="flex h-14 w-full items-center gap-[2px]">
+      <div class="flex h-14 w-full items-center gap-0.5">
         {#each waveform.peaks as peak, i (i)}
           <div
             class={`flex-1 rounded-full ${
@@ -360,7 +324,7 @@
             style={`width: ${Math.round(progressFraction * 100)}%;`}
           ></div>
         </div>
-        <p class="text-center text-[11px] text-neutral-500 dark:text-neutral-400">
+        <p class="text-center text-2xs text-neutral-500 dark:text-neutral-400">
           {#if isLoadingWaveform}
             Analyzing waveform…
           {:else if waveformUnavailable}

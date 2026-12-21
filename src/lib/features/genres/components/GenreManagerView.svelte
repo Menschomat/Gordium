@@ -384,7 +384,7 @@
         Review queue
         {#if snapshot.reviewGroups.length > 0}
           <span
-            class="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 tabular-nums dark:text-amber-200"
+            class="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-2xs font-semibold text-amber-800 tabular-nums dark:text-amber-200"
           >
             {snapshot.reviewGroups.length}
           </span>
@@ -493,7 +493,7 @@
           class="w-full max-w-xs rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:border-neutral-700 dark:bg-neutral-900"
         />
         <span
-          class="ml-auto rounded border border-dashed border-neutral-300 px-2.5 py-1 text-[11px] text-neutral-500 dark:border-neutral-700"
+          class="ml-auto rounded border border-dashed border-neutral-300 px-2.5 py-1 text-2xs text-neutral-500 dark:border-neutral-700 dark:text-neutral-400"
           role="region"
           aria-label="Drop genre here to move to top level"
           ondragover={(e) => e.preventDefault()}
@@ -720,7 +720,7 @@
               >
                 <div class="min-w-0">
                   <div class="truncate font-medium">{group.displayValue}</div>
-                  <div class="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  <div class="mt-0.5 text-2xs text-neutral-500 dark:text-neutral-400">
                     {group.kind === 'conflict' ? 'Conflict' : 'Not in your genres'}
                     {#if group.rawVariants.length > 1}
                       · {group.rawVariants.length} variants
@@ -884,7 +884,7 @@
               >
                 Decide later
               </button>
-              <span class="text-xs text-neutral-500 tabular-nums">
+              <span class="text-xs text-neutral-500 tabular-nums dark:text-neutral-400">
                 {selectedTrackIds.size} of {activeGroup.trackIds.length} selected
               </span>
             </div>
@@ -912,6 +912,7 @@
                     <li class="flex items-center gap-2 px-3 py-2 text-xs">
                       <input
                         type="checkbox"
+                        aria-label={`Select ${trackDisplayTitle(trackById.get(tid)!)}`}
                         checked={selectedTrackIds.has(tid)}
                         onchange={() => toggleTrackSelection(tid)}
                         class="accent-amber-600"
@@ -919,7 +920,7 @@
                       <span class="min-w-0 flex-1 truncate font-medium">
                         {trackDisplayTitle(trackById.get(tid)!)}
                       </span>
-                      <span class="truncate text-neutral-500">
+                      <span class="truncate text-neutral-500 dark:text-neutral-400">
                         {trackById.get(tid)?.originalGenres.join('; ')}
                       </span>
                     </li>
@@ -952,21 +953,16 @@
             {#if editingRuleId === rule.id}
               <input
                 type="text"
+                aria-label="Rule source tag"
                 bind:value={ruleSourceDraft}
                 class="rounded border border-neutral-300 bg-transparent px-2 py-1 text-xs dark:border-neutral-700"
               />
-              <select
-                bind:value={ruleTargetDraft}
-                class="rounded border border-neutral-300 bg-white px-2 py-1 text-xs dark:border-neutral-700 dark:bg-neutral-900"
-              >
+              <select aria-label="Target genre" bind:value={ruleTargetDraft} class="py-1 text-xs">
                 {#each snapshot.genres as g (g.id)}
                   <option value={g.id}>{g.fullPath}</option>
                 {/each}
               </select>
-              <select
-                bind:value={ruleKindDraft}
-                class="rounded border border-neutral-300 bg-white px-2 py-1 text-xs dark:border-neutral-700 dark:bg-neutral-900"
-              >
+              <select aria-label="Rule type" bind:value={ruleKindDraft} class="py-1 text-xs">
                 <option value="alias">Spelling alias</option>
                 <option value="broad_mapping">Broad mapping</option>
               </select>
@@ -991,7 +987,7 @@
                 {genreById.get(rule.targetGenreId)?.fullPath ?? 'Unknown'}
               </span>
               <span
-                class="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+                class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
               >
                 {rule.kind === 'alias' ? 'Spelling alias' : 'Broad mapping'}
               </span>

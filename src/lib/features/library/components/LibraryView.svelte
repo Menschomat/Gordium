@@ -584,7 +584,7 @@
     >
       <span>Missing genres</span>
       <span
-        class="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums dark:text-amber-200"
+        class="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-2xs font-semibold text-amber-800 tabular-nums dark:text-amber-200"
       >
         {snapshot.counts.missingFresh}
       </span>
@@ -602,7 +602,7 @@
     >
       <span>Unrecognized / conflicts</span>
       <span
-        class="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums dark:text-amber-200"
+        class="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-2xs font-semibold text-amber-800 tabular-nums dark:text-amber-200"
       >
         {snapshot.counts.unrecognized + snapshot.counts.conflict}
       </span>
@@ -617,7 +617,7 @@
       >
         <span>Locked (non-ID3)</span>
         <span
-          class="rounded-full bg-amber-500/25 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums"
+          class="rounded-full bg-amber-500/25 px-1.5 py-0.5 text-2xs font-semibold tabular-nums"
         >
           {snapshot.counts.lockedFormat}
         </span>
@@ -752,7 +752,9 @@
           class="hidden w-52 shrink-0 flex-col gap-4 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-3 text-xs lg:flex dark:border-neutral-800 dark:bg-neutral-900"
         >
           <div>
-            <h3 class="mb-1.5 text-[10px] font-semibold tracking-wider text-neutral-500 uppercase">
+            <h3
+              class="mb-1.5 text-2xs font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400"
+            >
               Views
             </h3>
             <ul class="space-y-0.5">
@@ -905,7 +907,7 @@
           {#if genreTreeRows.length > 0}
             <div>
               <h3
-                class="mb-1.5 text-[10px] font-semibold tracking-wider text-neutral-500 uppercase"
+                class="mb-1.5 text-2xs font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400"
               >
                 Genres
               </h3>
@@ -922,7 +924,7 @@
                           ? 'Expand subgenres'
                           : 'Collapse subgenres'}
                         onclick={() => toggleGenreCollapse(row.genre.id)}
-                        class="inline-flex h-5 w-4 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+                        class="inline-flex h-5 w-4 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
                       >
                         {#if collapsedGenres.has(row.genre.id)}
                           <CaretRight size={11} aria-hidden="true" />
@@ -957,7 +959,7 @@
           {#if folderTreeRows.length > 0}
             <div>
               <h3
-                class="mb-1.5 text-[10px] font-semibold tracking-wider text-neutral-500 uppercase"
+                class="mb-1.5 text-2xs font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400"
               >
                 Folders
               </h3>
@@ -972,7 +974,7 @@
                           : `Collapse ${row.label}`}
                         title={collapsedFolders.has(row.path) ? 'Expand folder' : 'Collapse folder'}
                         onclick={() => toggleFolderCollapse(row.path)}
-                        class="inline-flex h-5 w-4 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+                        class="inline-flex h-5 w-4 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
                       >
                         {#if collapsedFolders.has(row.path)}
                           <CaretRight size={11} aria-hidden="true" />
@@ -1071,6 +1073,8 @@
               type="button"
               aria-label="Columns"
               title="Configure visible columns"
+              aria-expanded={showColumnMenu}
+              aria-haspopup="menu"
               onclick={() => (showColumnMenu = !showColumnMenu)}
               class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
             >
@@ -1078,6 +1082,11 @@
             </button>
             {#if showColumnMenu}
               <div
+                role="menu"
+                tabindex="-1"
+                onkeydown={(e) => {
+                  if (e.key === 'Escape') showColumnMenu = false;
+                }}
                 class="absolute right-0 z-20 mt-1 flex w-40 flex-col gap-1 rounded-lg border border-neutral-200 bg-white p-2 text-xs shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
               >
                 <label class="flex cursor-pointer items-center gap-2 px-1 py-0.5">
@@ -1115,7 +1124,9 @@
           </button>
         </div>
 
-        <div class="flex items-center justify-between text-[11px] text-neutral-500">
+        <div
+          class="flex items-center justify-between text-2xs text-neutral-500 dark:text-neutral-400"
+        >
           <span class="truncate">
             {scopeBreadcrumb}
             {#if quickFilter !== 'all'}
@@ -1131,12 +1142,12 @@
         </div>
 
         <!-- Track table -->
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
         <div
-          class="min-h-0 flex-1 overflow-auto rounded-xl border border-neutral-200 bg-white focus:outline-none dark:border-neutral-800 dark:bg-neutral-900"
+          class="min-h-0 flex-1 overflow-auto rounded-xl border border-neutral-200 bg-white focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:border-neutral-800 dark:bg-neutral-900"
           role="region"
           aria-label="Tracks table"
-          tabindex="-1"
+          tabindex="0"
           onkeydown={handleTableKeydown}
         >
           <table class="w-full border-collapse text-left text-sm whitespace-nowrap">
@@ -1257,7 +1268,7 @@
                     activeTrackId === track.id
                       ? 'bg-amber-500/10 dark:bg-amber-500/15'
                       : compatibilityByTrackId.get(track.id)?.verdict === 'incompatible'
-                        ? 'bg-red-500/5 hover:bg-red-500/10 dark:bg-red-500/8 dark:hover:bg-red-500/14'
+                        ? 'bg-red-500/5 hover:bg-red-500/10 dark:bg-red-500/10 dark:hover:bg-red-500/15'
                         : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
                   }`}
                 >
@@ -1284,17 +1295,17 @@
                   </td>
                   <td class="max-w-56 px-2.5 py-0.5 leading-tight">
                     <div
-                      class="truncate text-[13px] font-medium text-neutral-900 dark:text-neutral-100"
+                      class="truncate text-xs font-medium text-neutral-900 dark:text-neutral-100"
                     >
                       {trackDisplayTitle(track)}
                     </div>
-                    <div class="truncate text-[10px] text-neutral-500 dark:text-neutral-400">
+                    <div class="truncate text-2xs text-neutral-500 dark:text-neutral-400">
                       {track.folderPath.split('/').filter(Boolean).pop() ?? ''}/{track.filename}
                     </div>
                   </td>
                   {#if colArtist}
                     <td
-                      class="hidden max-w-36 truncate px-2.5 py-0.5 text-[13px] text-neutral-600 sm:table-cell dark:text-neutral-400"
+                      class="hidden max-w-36 truncate px-2.5 py-0.5 text-xs text-neutral-600 sm:table-cell dark:text-neutral-400"
                     >
                       {track.artist ?? '—'}
                     </td>
@@ -1327,7 +1338,7 @@
                       {/if}
                       {#if track.extensionMismatch}
                         <span
-                          class="rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200"
+                          class="rounded bg-amber-500/20 px-1 py-0.5 text-2xs font-medium text-amber-800 dark:text-amber-200"
                           title={`Detected container: ${track.detectedContainer ?? 'unknown'}`}
                         >
                           !
@@ -1381,7 +1392,7 @@
                       </span>
                       {#if track.resolution.kind === 'locked_format'}
                         <span
-                          class="ml-1 rounded bg-neutral-500/15 px-1 py-0.5 text-[10px] font-medium text-neutral-600 dark:text-neutral-300"
+                          class="ml-1 rounded bg-neutral-500/15 px-1 py-0.5 text-2xs font-medium text-neutral-600 dark:text-neutral-300"
                           title="Non-standard embedded tag shown read-only until converted to AIFF"
                         >
                           non-standard
@@ -1390,7 +1401,7 @@
                     {/if}
                     {#if track.sourceTagsChanged}
                       <span
-                        class="ml-1 rounded bg-amber-500/15 px-1 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                        class="ml-1 rounded bg-amber-500/15 px-1 py-0.5 text-2xs font-medium text-amber-700 dark:text-amber-300"
                         title="Source tag changed on disk since previous scan"
                       >
                         changed
@@ -1407,7 +1418,7 @@
                           type="button"
                           disabled={isBusy}
                           onclick={() => (convertTrackIds = [track.id])}
-                          class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-50 dark:text-amber-200"
+                          class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-2xs font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-50 dark:text-amber-200"
                         >
                           Convert
                         </button>

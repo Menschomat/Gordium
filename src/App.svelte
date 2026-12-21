@@ -531,7 +531,7 @@
           Genre Manager
           {#if snapshot.reviewGroups.length > 0}
             <span
-              class={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+              class={`ml-1 rounded-full px-1.5 py-0.5 text-2xs font-semibold tabular-nums ${
                 activeTab === 'genres'
                   ? 'bg-amber-400/20 text-amber-200 dark:bg-amber-500/25 dark:text-amber-900'
                   : 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
@@ -555,7 +555,7 @@
           Genre Swipe
           {#if playableFreshCount > 0}
             <span
-              class={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+              class={`ml-1 rounded-full px-1.5 py-0.5 text-2xs font-semibold tabular-nums ${
                 activeTab === 'swipe'
                   ? 'bg-amber-400/20 text-amber-200 dark:bg-amber-500/25 dark:text-amber-900'
                   : 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
@@ -628,7 +628,9 @@
 
   <main class="min-h-0 flex-1 p-4">
     {#if isLoading}
-      <div class="flex h-full items-center justify-center text-sm text-neutral-500">
+      <div
+        class="flex h-full items-center justify-center text-sm text-neutral-500 dark:text-neutral-400"
+      >
         Loading library…
       </div>
     {:else if activeTab === 'library'}
