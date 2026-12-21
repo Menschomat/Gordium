@@ -177,6 +177,7 @@ impl LibraryStore {
                 }
             }
         }
+        progress.advance(total, Some(total), Some("Saving library…".to_owned()));
         Self::commit(
             &mut inner,
             Some(format!("Rename \"{old_name}\" to \"{cleaned}\"")),
@@ -442,6 +443,7 @@ impl LibraryStore {
         inner.state.pinned_genre_ids = dedup_pins;
         inner.state.genres.retain(|g| g.id != source_id);
 
+        progress.advance(total, Some(total), Some("Saving library…".to_owned()));
         Self::commit(
             &mut inner,
             Some(format!("Merge \"{source_name}\" into \"{target_name}\"")),
@@ -930,6 +932,11 @@ impl LibraryStore {
             }
         }
 
+        progress.advance(
+            eligible_count,
+            Some(eligible_count),
+            Some("Saving library…".to_owned()),
+        );
         Self::commit(&mut inner, Some(label), created_genre_ids, before)?;
         Ok(Self::build_snapshot(&inner))
     }

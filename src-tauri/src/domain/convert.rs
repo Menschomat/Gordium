@@ -1128,8 +1128,11 @@ pub fn execute_in_place_conversion_with_progress(
         }
     }
 
-    progress.advance(total, Some(total), None);
-    progress.finish();
+    progress.advance(
+        total,
+        Some(total),
+        Some("Saving library & updating index…".to_owned()),
+    );
     let report = ConversionReport {
         verified_count,
         failed_count,

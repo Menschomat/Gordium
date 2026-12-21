@@ -564,6 +564,20 @@
       .map((t) => t.id),
   );
 
+  const availableIncompatibleIds = $derived(
+    snapshot.tracks
+      .filter(
+        (t) =>
+          t.availability.status === 'available' &&
+          compatibilityByTrackId.get(t.id)?.verdict === 'incompatible',
+      )
+      .map((t) => t.id),
+  );
+
+  const selectedIncompatibleIds = $derived(
+    availableIncompatibleIds.filter((id) => selectedIds.has(id)),
+  );
+
   const allVisibleSelected = $derived(
     filteredTracks.length > 0 && filteredTracks.every((t) => selectedIds.has(t.id)),
   );
@@ -687,6 +701,24 @@
       </button>
     {/if}
 
+    {#if availableIncompatibleIds.length > 0 && activePlayerProfile}
+      <button
+        type="button"
+        disabled={isBusy}
+        onclick={() => {
+          convertForPlayer = true;
+          convertTrackIds = [...availableIncompatibleIds];
+        }}
+        class="inline-flex items-center gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-500/20 focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:outline-none disabled:opacity-50 dark:text-red-300"
+      >
+        <span>Incompatible ({activePlayerProfile.name})</span>
+        <span class="rounded-full bg-red-500/20 px-1.5 py-0.5 text-2xs font-semibold tabular-nums">
+          {availableIncompatibleIds.length}
+        </span>
+        <span class="underline">Make all compatible</span>
+      </button>
+    {/if}
+
     {#if snapshot.counts.unreadable > 0}
       <button
         type="button"
@@ -745,6 +777,19 @@
           class="rounded-lg bg-amber-600/15 px-2.5 py-1.5 text-xs font-medium text-amber-800 ring-1 ring-amber-500/40 hover:bg-amber-600/25 dark:text-amber-200"
         >
           Convert {selectedLockedIds.length} selected
+        </button>
+      {/if}
+      {#if selectedIncompatibleIds.length > 0 && activePlayerProfile}
+        <button
+          type="button"
+          disabled={isBusy}
+          onclick={() => {
+            convertForPlayer = true;
+            convertTrackIds = [...selectedIncompatibleIds];
+          }}
+          class="rounded-lg bg-red-600/15 px-2.5 py-1.5 text-xs font-medium text-red-700 ring-1 ring-red-500/40 hover:bg-red-600/25 dark:text-red-300"
+        >
+          Make {selectedIncompatibleIds.length} compatible
         </button>
       {/if}
       <button

@@ -649,6 +649,7 @@ impl LibraryStore {
             applied_count += 1;
         }
 
+        progress.advance(total, Some(total), Some("Saving library…".to_owned()));
         Self::commit(
             &mut inner,
             Some(format!(

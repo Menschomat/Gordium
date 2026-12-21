@@ -208,6 +208,7 @@ impl LibraryStore {
         }
 
         // Import is not a destructive taxonomy edit; persist directly without pushing undo.
+        progress.advance(total, Some(total), Some("Saving library…".to_owned()));
         Self::commit(&mut inner, None, Vec::new(), before)?;
         Self::refresh_duplicates(&mut inner);
 
@@ -535,6 +536,7 @@ impl LibraryStore {
             newly_added += 1;
         }
 
+        progress.advance(total, Some(total), Some("Saving library…".to_owned()));
         Self::commit(&mut inner, None, Vec::new(), before)?;
         Self::refresh_duplicates(&mut inner);
 
