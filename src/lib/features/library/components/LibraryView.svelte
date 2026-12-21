@@ -30,6 +30,7 @@
     genreDisplayLabel,
     trackDisplayTitle,
   } from '$lib/features/workspace/state/helpers';
+  import BulkActionBar, { type BulkActionItem } from '$lib/ui/BulkActionBar.svelte';
   import Modal from '$lib/ui/Modal.svelte';
   import BatchMetadataModal from './BatchMetadataModal.svelte';
   import ConvertFormatModal from './ConvertFormatModal.svelte';
@@ -168,7 +169,12 @@
   let metadataTrackId = $state<string | null>(null);
   let batchMbTrackIds = $state<string[] | null>(null);
   let pendingTrashTrack = $state<ResolvedTrackView | null>(null);
-  let pendingResolve = $state<{ keep: ResolvedTrackView; trash: ResolvedTrackView[] } | null>(null);
+  let pendingResolve = $state<{
+    title: string;
+    keep?: ResolvedTrackView;
+    keepSummary?: string;
+    trash: ResolvedTrackView[];
+  } | null>(null);
   let isResolving = $state(false);
 
   function requestResolveDuplicates(keepId: string, trashIds: string[]) {
@@ -176,7 +182,35 @@
     const trash = trashIds
       .map((id) => snapshot.tracks.find((t) => t.id === id))
       .filter((t): t is ResolvedTrackView => Boolean(t));
-    if (keep && trash.length > 0) pendingResolve = { keep, trash };
+    if (keep && trash.length > 0) {
+      pendingResolve = { title: 'Resolve duplicates?', keep, trash };
+    }
+  }
+
+  function requestBulkResolveDuplicates(groups: DuplicateGroupView[]) {
+    const trashSet = new SvelteSet<string>();
+    for (const g of groups) {
+      for (const id of g.trackIds) {
+        if (id !== g.recommendedKeepId) {
+          trashSet.add(id);
+        }
+      }
+    }
+    const trash = [...trashSet]
+      .map((id) => snapshot.tracks.find((t) => t.id === id))
+      .filter((t): t is ResolvedTrackView => Boolean(t));
+    if (trash.length > 0) {
+      pendingResolve = {
+        title: `Resolve ${groups.length} duplicate group${groups.length === 1 ? '' : 's'}?`,
+        keepSummary: `Keeping the recommended best copy in each of the ${groups.length} group(s)`,
+        trash,
+      };
+    }
+  }
+
+  function requestBulkTrash(title: string, tracks: ResolvedTrackView[]) {
+    if (tracks.length === 0) return;
+    pendingResolve = { title, trash: tracks };
   }
 
   async function confirmResolveDuplicates() {
@@ -188,7 +222,10 @@
         const ok = await onTrashTrack(t.id);
         if (!ok) break;
       }
-      activeTrackId = target.keep.id;
+      if (target.keep) {
+        activeTrackId = target.keep.id;
+      }
+      selectedIds.clear();
     } finally {
       isResolving = false;
       pendingResolve = null;
@@ -578,6 +615,230 @@
     availableIncompatibleIds.filter((id) => selectedIds.has(id)),
   );
 
+  const visibleIncompatibleIds = $derived(
+    filteredTracks
+      .filter(
+        (t) =>
+          t.availability.status === 'available' &&
+          compatibilityByTrackId.get(t.id)?.verdict === 'incompatible',
+      )
+      .map((t) => t.id),
+  );
+
+  const visibleLockedIds = $derived(
+    filteredTracks
+      .filter((t) => t.id3Locked && t.availability.status === 'available')
+      .map((t) => t.id),
+  );
+
+  const visibleUnreadableTracks = $derived(
+    filteredTracks.filter((t) => t.availability.status === 'unreadable'),
+  );
+
+  const selectedUnreadableTracks = $derived(
+    snapshot.tracks.filter((t) => selectedIds.has(t.id) && t.availability.status === 'unreadable'),
+  );
+
+  const selectedTrashableTracks = $derived(
+    snapshot.tracks.filter((t) => selectedIds.has(t.id) && t.availability.status !== 'offline'),
+  );
+
+  const visibleDuplicateGroups = $derived.by(() => {
+    const seen = new SvelteSet<string>();
+    const groups: DuplicateGroupView[] = [];
+    for (const t of filteredTracks) {
+      const g = duplicateGroupByTrackId.get(t.id);
+      if (g && !seen.has(g.id)) {
+        seen.add(g.id);
+        groups.push(g);
+      }
+    }
+    return groups;
+  });
+
+  const selectedDuplicateGroups = $derived.by(() => {
+    const seen = new SvelteSet<string>();
+    const groups: DuplicateGroupView[] = [];
+    for (const id of selectedIds) {
+      const g = duplicateGroupByTrackId.get(id);
+      if (g && !seen.has(g.id)) {
+        seen.add(g.id);
+        groups.push(g);
+      }
+    }
+    return groups;
+  });
+
+  const bulkBarConfig = $derived.by<{
+    label: string;
+    sublabel: string | null;
+    actions: BulkActionItem[];
+  } | null>(() => {
+    const hasSelection = selectedIds.size > 0;
+    const actions: BulkActionItem[] = [];
+    let label: string;
+    let sublabel: string | null = null;
+
+    if (quickFilter === 'incompatible' && activePlayerProfile) {
+      const targetIds = hasSelection ? selectedIncompatibleIds : visibleIncompatibleIds;
+      if (targetIds.length === 0 && !hasSelection) return null;
+      label = `Incompatible (${activePlayerProfile.name})`;
+      sublabel = hasSelection
+        ? `${selectedIds.size} selected`
+        : `${visibleIncompatibleIds.length} track(s)`;
+      if (targetIds.length > 0) {
+        actions.push({
+          id: 'make-compatible',
+          label: hasSelection
+            ? `Make ${targetIds.length} selected compatible`
+            : `Make all ${targetIds.length} compatible`,
+          tone: 'danger',
+          disabled: isBusy,
+          onclick: () => {
+            convertForPlayer = true;
+            convertTrackIds = [...targetIds];
+          },
+        });
+      }
+    } else if (quickFilter === 'locked') {
+      const targetIds = hasSelection ? selectedLockedIds : visibleLockedIds;
+      if (targetIds.length === 0 && !hasSelection) return null;
+      label = 'Locked (non-ID3)';
+      sublabel = hasSelection
+        ? `${selectedIds.size} selected`
+        : `${visibleLockedIds.length} track(s)`;
+      if (targetIds.length > 0) {
+        actions.push({
+          id: 'convert-aiff',
+          label: hasSelection
+            ? `Convert ${targetIds.length} selected to AIFF`
+            : `Convert all ${targetIds.length} to AIFF`,
+          tone: 'amber',
+          disabled: isBusy,
+          onclick: () => {
+            convertForPlayer = false;
+            convertTrackIds = [...targetIds];
+          },
+        });
+      }
+    } else if (quickFilter === 'duplicates' && onTrashTrack) {
+      const targetGroups = hasSelection ? selectedDuplicateGroups : visibleDuplicateGroups;
+      if (targetGroups.length === 0 && !hasSelection) return null;
+      label = 'Duplicates';
+      sublabel = hasSelection
+        ? `${selectedIds.size} selected`
+        : `${visibleDuplicateGroups.length} group(s)`;
+      if (targetGroups.length > 0) {
+        actions.push({
+          id: 'resolve-dups',
+          label: hasSelection
+            ? `Resolve ${targetGroups.length} group${targetGroups.length === 1 ? '' : 's'}`
+            : `Resolve all ${targetGroups.length} group${targetGroups.length === 1 ? '' : 's'}`,
+          tone: 'amber',
+          disabled: isBusy,
+          onclick: () => requestBulkResolveDuplicates(targetGroups),
+        });
+      }
+    } else if (quickFilter === 'unreadable' && onTrashTrack) {
+      const targets = hasSelection ? selectedUnreadableTracks : visibleUnreadableTracks;
+      if (targets.length === 0 && !hasSelection) return null;
+      label = 'Broken files';
+      sublabel = hasSelection
+        ? `${selectedIds.size} selected`
+        : `${visibleUnreadableTracks.length} track(s)`;
+      if (targets.length > 0) {
+        actions.push({
+          id: 'trash-broken',
+          label: hasSelection
+            ? `Move ${targets.length} selected to Trash`
+            : `Move all ${targets.length} to Trash`,
+          tone: 'danger',
+          disabled: isBusy,
+          onclick: () =>
+            requestBulkTrash(`Move ${targets.length} broken file(s) to Trash?`, targets),
+        });
+      }
+    } else if (quickFilter === 'missing' && filteredTracks.length > 0 && !hasSelection) {
+      label = 'Missing genre';
+      sublabel = `${filteredTracks.length} track(s)`;
+      actions.push({
+        id: 'go-swipe',
+        label: 'Swipe missing genres',
+        tone: 'primary',
+        disabled: isBusy,
+        onclick: () => onGoToSwipe('fresh'),
+      });
+    } else if (quickFilter === 'review' && filteredTracks.length > 0 && !hasSelection) {
+      label = 'Review / conflict';
+      sublabel = `${filteredTracks.length} track(s)`;
+      actions.push({
+        id: 'go-review',
+        label: 'Open Review Queue',
+        tone: 'primary',
+        disabled: isBusy,
+        onclick: onGoToReview,
+      });
+    } else if (hasSelection) {
+      label = `${selectedIds.size} selected`;
+    } else {
+      return null;
+    }
+
+    if (hasSelection) {
+      actions.push({
+        id: 'match-mb',
+        label: `Match ${selectedIds.size} on MusicBrainz`,
+        title: 'Look up selected tracks on MusicBrainz',
+        tone: 'neutral',
+        disabled: isBusy,
+        onclick: () => (batchMbTrackIds = [...selectedIds]),
+      });
+      if (
+        quickFilter !== 'incompatible' &&
+        selectedIncompatibleIds.length > 0 &&
+        activePlayerProfile
+      ) {
+        actions.push({
+          id: 'sel-compatible',
+          label: `Make ${selectedIncompatibleIds.length} compatible`,
+          tone: 'danger',
+          disabled: isBusy,
+          onclick: () => {
+            convertForPlayer = true;
+            convertTrackIds = [...selectedIncompatibleIds];
+          },
+        });
+      }
+      if (quickFilter !== 'locked' && selectedLockedIds.length > 0) {
+        actions.push({
+          id: 'sel-convert',
+          label: `Convert ${selectedLockedIds.length} to AIFF`,
+          tone: 'amber',
+          disabled: isBusy,
+          onclick: () => {
+            convertForPlayer = false;
+            convertTrackIds = [...selectedLockedIds];
+          },
+        });
+      }
+      if (quickFilter !== 'unreadable' && onTrashTrack && selectedTrashableTracks.length > 0) {
+        actions.push({
+          id: 'sel-trash',
+          label: `Move ${selectedTrashableTracks.length} to Trash`,
+          tone: 'danger',
+          disabled: isBusy,
+          onclick: () =>
+            requestBulkTrash(
+              `Move ${selectedTrashableTracks.length} selected file(s) to Trash?`,
+              selectedTrashableTracks,
+            ),
+        });
+      }
+    }
+
+    return actions.length > 0 ? { label, sublabel, actions } : null;
+  });
+
   const allVisibleSelected = $derived(
     filteredTracks.length > 0 && filteredTracks.every((t) => selectedIds.has(t.id)),
   );
@@ -701,24 +962,6 @@
       </button>
     {/if}
 
-    {#if availableIncompatibleIds.length > 0 && activePlayerProfile}
-      <button
-        type="button"
-        disabled={isBusy}
-        onclick={() => {
-          convertForPlayer = true;
-          convertTrackIds = [...availableIncompatibleIds];
-        }}
-        class="inline-flex items-center gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-500/20 focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:outline-none disabled:opacity-50 dark:text-red-300"
-      >
-        <span>Incompatible ({activePlayerProfile.name})</span>
-        <span class="rounded-full bg-red-500/20 px-1.5 py-0.5 text-2xs font-semibold tabular-nums">
-          {availableIncompatibleIds.length}
-        </span>
-        <span class="underline">Make all compatible</span>
-      </button>
-    {/if}
-
     {#if snapshot.counts.unreadable > 0}
       <button
         type="button"
@@ -758,40 +1001,6 @@
     {/if}
 
     <div class="ml-auto flex items-center gap-2">
-      {#if selectedIds.size > 0}
-        <button
-          type="button"
-          disabled={isBusy}
-          onclick={() => (batchMbTrackIds = [...selectedIds])}
-          class="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
-          title="Look up selected tracks on MusicBrainz"
-        >
-          Match {selectedIds.size} on MusicBrainz
-        </button>
-      {/if}
-      {#if selectedLockedIds.length > 0}
-        <button
-          type="button"
-          disabled={isBusy}
-          onclick={() => (convertTrackIds = [...selectedLockedIds])}
-          class="rounded-lg bg-amber-600/15 px-2.5 py-1.5 text-xs font-medium text-amber-800 ring-1 ring-amber-500/40 hover:bg-amber-600/25 dark:text-amber-200"
-        >
-          Convert {selectedLockedIds.length} selected
-        </button>
-      {/if}
-      {#if selectedIncompatibleIds.length > 0 && activePlayerProfile}
-        <button
-          type="button"
-          disabled={isBusy}
-          onclick={() => {
-            convertForPlayer = true;
-            convertTrackIds = [...selectedIncompatibleIds];
-          }}
-          class="rounded-lg bg-red-600/15 px-2.5 py-1.5 text-xs font-medium text-red-700 ring-1 ring-red-500/40 hover:bg-red-600/25 dark:text-red-300"
-        >
-          Make {selectedIncompatibleIds.length} compatible
-        </button>
-      {/if}
       <button
         type="button"
         disabled={isBusy}
@@ -1023,22 +1232,29 @@
           </button>
         </div>
 
-        <div
-          class="flex items-center justify-between text-2xs text-neutral-500 dark:text-neutral-400"
-        >
-          <span class="truncate">
-            {scopeBreadcrumb}
-            {#if quickFilter !== 'all'}
-              · {quickFilter}
-            {/if}
-            · <span class="tabular-nums">{filteredTracks.length}</span> shown
-          </span>
-          {#if selectedIds.size > 0}
-            <button type="button" onclick={() => selectedIds.clear()} class="underline">
-              Clear {selectedIds.size} selected
-            </button>
-          {/if}
-        </div>
+        {#if bulkBarConfig}
+          <BulkActionBar
+            label={bulkBarConfig.label}
+            sublabel={bulkBarConfig.sublabel}
+            selectedCount={selectedIds.size}
+            totalCount={filteredTracks.length}
+            onSelectAll={toggleSelectAll}
+            onClearSelection={() => selectedIds.clear()}
+            actions={bulkBarConfig.actions}
+          />
+        {:else}
+          <div
+            class="flex items-center justify-between text-2xs text-neutral-500 dark:text-neutral-400"
+          >
+            <span class="truncate">
+              {scopeBreadcrumb}
+              {#if quickFilter !== 'all'}
+                · {quickFilter}
+              {/if}
+              · <span class="tabular-nums">{filteredTracks.length}</span> shown
+            </span>
+          </div>
+        {/if}
 
         <TrackTable
           tracks={filteredTracks}
@@ -1165,18 +1381,33 @@
 
 {#if pendingResolve && onTrashTrack}
   <Modal
-    title="Resolve duplicates?"
+    title={pendingResolve.title}
     titleId="library-resolve-dup-title"
     maxWidth="max-w-md"
     onClose={() => (pendingResolve = null)}
   >
-    <p class="text-xs font-semibold tracking-wide text-emerald-700 uppercase dark:text-emerald-300">
-      Keep
-    </p>
-    <p class="mt-0.5 text-sm font-medium text-neutral-900 dark:text-neutral-100">
-      {pendingResolve.keep.filename}
-    </p>
-    <p class="mt-3 text-xs font-semibold tracking-wide text-red-700 uppercase dark:text-red-300">
+    {#if pendingResolve.keep}
+      <p
+        class="text-xs font-semibold tracking-wide text-emerald-700 uppercase dark:text-emerald-300"
+      >
+        Keep
+      </p>
+      <p class="mt-0.5 text-sm font-medium text-neutral-900 dark:text-neutral-100">
+        {pendingResolve.keep.filename}
+      </p>
+    {:else if pendingResolve.keepSummary}
+      <p
+        class="text-xs font-semibold tracking-wide text-emerald-700 uppercase dark:text-emerald-300"
+      >
+        Keep
+      </p>
+      <p class="mt-0.5 text-xs text-neutral-700 dark:text-neutral-300">
+        {pendingResolve.keepSummary}
+      </p>
+    {/if}
+    <p
+      class={`${pendingResolve.keep || pendingResolve.keepSummary ? 'mt-3' : ''} text-xs font-semibold tracking-wide text-red-700 uppercase dark:text-red-300`}
+    >
       Move to Trash ({pendingResolve.trash.length})
     </p>
     <ul class="mt-1 max-h-40 space-y-1 overflow-y-auto text-xs">
@@ -1208,7 +1439,11 @@
         onclick={() => void confirmResolveDuplicates()}
         class="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
       >
-        {isResolving ? 'Resolving…' : 'Keep & trash others'}
+        {isResolving
+          ? 'Processing…'
+          : pendingResolve?.keep || pendingResolve?.keepSummary
+            ? 'Keep & trash others'
+            : 'Move to Trash'}
       </button>
     {/snippet}
   </Modal>

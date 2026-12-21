@@ -376,7 +376,7 @@ describe('LibraryView', () => {
 
     // Multi-select checkbox surfaces contextual batch button
     await user.click(screen.getByLabelText('Select Legacy Track'));
-    expect(screen.getByRole('button', { name: 'Convert 1 selected' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Convert 1 to AIFF' })).toBeInTheDocument();
 
     // Open Convert modal via row Convert button
     await user.click(screen.getByRole('button', { name: 'Convert' }));

@@ -8,6 +8,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import type { RekordboxSettings } from '$lib/features/workspace/api/workspace';
   import { pathBasename } from '$lib/features/workspace/state/helpers';
+  import BulkActionBar from '$lib/ui/BulkActionBar.svelte';
   import type {
     RekordboxExportReport,
     RekordboxPullEntry,
@@ -272,40 +273,34 @@
       </div>
 
       {#if subTab === 'pull' && scanReport}
-        <div class="flex flex-wrap items-center gap-2">
-          <label
-            class="inline-flex cursor-pointer items-center gap-1.5 text-neutral-600 dark:text-neutral-300"
-          >
-            <input type="checkbox" bind:checked={blanksOnly} class="accent-amber-600" />
-            <span>Fill blanks only</span>
-          </label>
-          {#if unlockedPullTracks.length > 0}
-            <button
-              type="button"
-              onclick={selectAllUnlocked}
-              class="rounded-md border border-neutral-300 px-2 py-1 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+        <BulkActionBar
+          label="Pull to Audio Files"
+          sublabel={selectedIds.size > 0
+            ? `${selectedIds.size} selected`
+            : `${unlockedPullTracks.length} ready`}
+          selectedCount={selectedIds.size}
+          totalCount={unlockedPullTracks.length}
+          onSelectAll={selectAllUnlocked}
+          onClearSelection={clearSelection}
+          actions={[
+            {
+              id: 'apply-pull',
+              label: `Apply to audio files (${selectedIds.size})`,
+              tone: 'primary',
+              disabled: isBusy || selectedIds.size === 0,
+              onclick: () => void handlePullSelected(),
+            },
+          ]}
+        >
+          {#snippet leading()}
+            <label
+              class="inline-flex cursor-pointer items-center gap-1.5 text-neutral-600 dark:text-neutral-300"
             >
-              Select all
-            </button>
-          {/if}
-          {#if selectedIds.size > 0}
-            <button
-              type="button"
-              onclick={clearSelection}
-              class="rounded-md border border-neutral-300 px-2 py-1 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
-            >
-              Clear
-            </button>
-          {/if}
-          <button
-            type="button"
-            disabled={isBusy || selectedIds.size === 0}
-            onclick={() => void handlePullSelected()}
-            class="rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-500 disabled:opacity-45"
-          >
-            Apply to audio files ({selectedIds.size})
-          </button>
-        </div>
+              <input type="checkbox" bind:checked={blanksOnly} class="accent-amber-600" />
+              <span>Fill blanks only</span>
+            </label>
+          {/snippet}
+        </BulkActionBar>
       {/if}
     </div>
 
