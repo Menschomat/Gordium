@@ -24,7 +24,7 @@ lofty = "0.22"
 symphonia = { version = "0.5", features = ["pcm", "wav", "aiff", "mp3", "isomp4", "aac", "alac", "flac"] }
 walkdir = "2"
 uuid = { version = "1", features = ["v4"] }
-base64 = "0.22"
+base64 = "0.23"
 trash = "5"
 ureq = "3.6"
 
