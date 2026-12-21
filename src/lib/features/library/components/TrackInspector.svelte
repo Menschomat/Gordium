@@ -1,7 +1,9 @@
 <script lang="ts">
   import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
+  import CheckCircle from 'phosphor-svelte/lib/CheckCircle';
   import MusicNote from 'phosphor-svelte/lib/MusicNote';
   import NotePencil from 'phosphor-svelte/lib/NotePencil';
+  import Trash from 'phosphor-svelte/lib/Trash';
   import X from 'phosphor-svelte/lib/X';
   import {
     formatBitrate,
@@ -27,6 +29,7 @@
     duplicateGroup?: DuplicateGroupView | null | undefined;
     duplicatePeers?: ResolvedTrackView[] | undefined;
     onSelectTrack?: ((trackId: string) => void) | undefined;
+    onResolveDuplicates?: ((keepId: string, trashIds: string[]) => void) | undefined;
     onEditMetadata: (trackId: string) => void;
     onConvertTrack: (trackId: string) => void;
     onMakeCompatible?: ((trackId: string) => void) | undefined;
@@ -51,6 +54,7 @@
     duplicateGroup = null,
     duplicatePeers = [],
     onSelectTrack,
+    onResolveDuplicates,
     onEditMetadata,
     onConvertTrack,
     onMakeCompatible,
@@ -208,13 +212,32 @@
                 <p class="font-medium">
                   Duplicate ({duplicateGroup.kind === 'exact_file' ? 'exact file' : 'same track'})
                 </p>
-                {#if track.id === duplicateGroup.recommendedKeepId}
-                  <span
-                    class="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-2xs font-semibold text-emerald-800 dark:text-emerald-200"
-                  >
-                    Recommended keep
-                  </span>
-                {/if}
+                <div class="flex shrink-0 items-center gap-1.5">
+                  {#if track.id === duplicateGroup.recommendedKeepId}
+                    <span
+                      class="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-2xs font-semibold text-emerald-800 dark:text-emerald-200"
+                    >
+                      Recommended keep
+                    </span>
+                  {/if}
+                  {#if onResolveDuplicates}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      title="Keep the recommended copy and move the others to Trash"
+                      onclick={() =>
+                        onResolveDuplicates(
+                          duplicateGroup.recommendedKeepId,
+                          duplicateGroup.trackIds.filter(
+                            (id) => id !== duplicateGroup.recommendedKeepId,
+                          ),
+                        )}
+                      class="rounded-md bg-emerald-600 px-2 py-0.5 text-2xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                    >
+                      Resolve
+                    </button>
+                  {/if}
+                </div>
               </div>
               <p class="mt-1 opacity-90">{duplicateGroup.reason}</p>
               {#if duplicatePeers.length > 0}
@@ -224,7 +247,18 @@
                       class="rounded-md border border-amber-500/25 bg-white/70 p-2 text-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-200"
                     >
                       <div class="flex items-center justify-between gap-2">
-                        <span class="min-w-0 truncate font-medium">{peer.filename}</span>
+                        {#if onSelectTrack}
+                          <button
+                            type="button"
+                            title="Inspect this copy"
+                            onclick={() => onSelectTrack(peer.id)}
+                            class="min-w-0 truncate text-left font-medium hover:underline"
+                          >
+                            {peer.filename}
+                          </button>
+                        {:else}
+                          <span class="min-w-0 truncate font-medium">{peer.filename}</span>
+                        {/if}
                         {#if peer.id === duplicateGroup.recommendedKeepId}
                           <span
                             class="shrink-0 rounded bg-emerald-500/15 px-1 py-0.5 text-2xs font-medium text-emerald-700 dark:text-emerald-300"
@@ -243,23 +277,32 @@
                         {peer.folderPath}
                       </p>
                       <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        {#if onSelectTrack}
+                        {#if onResolveDuplicates}
                           <button
                             type="button"
-                            onclick={() => onSelectTrack(peer.id)}
-                            class="rounded border border-neutral-300 px-2 py-0.5 text-2xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                            disabled={isBusy}
+                            aria-label={`Keep ${peer.filename} and trash the other copies`}
+                            title="Keep this copy, move all other copies to Trash"
+                            onclick={() =>
+                              onResolveDuplicates(
+                                peer.id,
+                                duplicateGroup.trackIds.filter((id) => id !== peer.id),
+                              )}
+                            class="inline-flex h-6 w-6 items-center justify-center rounded border border-emerald-500/50 text-emerald-700 hover:bg-emerald-500/15 disabled:opacity-50 dark:text-emerald-300"
                           >
-                            Inspect
+                            <CheckCircle size={14} aria-hidden="true" />
                           </button>
                         {/if}
                         {#if onTrashTrack}
                           <button
                             type="button"
                             disabled={isBusy}
+                            aria-label={`Move ${peer.filename} to Trash`}
+                            title="Move this copy to Trash"
                             onclick={() => onTrashTrack(peer.id)}
-                            class="rounded bg-red-600 px-2 py-0.5 text-2xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
+                            class="inline-flex h-6 w-6 items-center justify-center rounded border border-red-500/50 text-red-700 hover:bg-red-500/15 disabled:opacity-50 dark:text-red-300"
                           >
-                            Move to Trash
+                            <Trash size={14} aria-hidden="true" />
                           </button>
                         {/if}
                       </div>

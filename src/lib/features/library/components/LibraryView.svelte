@@ -168,6 +168,32 @@
   let metadataTrackId = $state<string | null>(null);
   let batchMbTrackIds = $state<string[] | null>(null);
   let pendingTrashTrack = $state<ResolvedTrackView | null>(null);
+  let pendingResolve = $state<{ keep: ResolvedTrackView; trash: ResolvedTrackView[] } | null>(null);
+  let isResolving = $state(false);
+
+  function requestResolveDuplicates(keepId: string, trashIds: string[]) {
+    const keep = snapshot.tracks.find((t) => t.id === keepId);
+    const trash = trashIds
+      .map((id) => snapshot.tracks.find((t) => t.id === id))
+      .filter((t): t is ResolvedTrackView => Boolean(t));
+    if (keep && trash.length > 0) pendingResolve = { keep, trash };
+  }
+
+  async function confirmResolveDuplicates() {
+    const target = pendingResolve;
+    if (!target || !onTrashTrack || isResolving) return;
+    isResolving = true;
+    try {
+      for (const t of target.trash) {
+        const ok = await onTrashTrack(t.id);
+        if (!ok) break;
+      }
+      activeTrackId = target.keep.id;
+    } finally {
+      isResolving = false;
+      pendingResolve = null;
+    }
+  }
 
   let selectedFolderPath = $state('');
   let quickFilter = $state<QuickFilter>('all');
@@ -1009,6 +1035,7 @@
             duplicateGroup={activeDuplicateGroup}
             duplicatePeers={activeDuplicatePeers}
             onSelectTrack={(id) => (activeTrackId = id)}
+            onResolveDuplicates={onTrashTrack ? requestResolveDuplicates : undefined}
             onEditMetadata={(id) => (metadataTrackId = id)}
             onConvertTrack={(id) => {
               convertForPlayer = false;
@@ -1089,6 +1116,57 @@
     {onApplyBatchMatches}
     onClose={() => (batchMbTrackIds = null)}
   />
+{/if}
+
+{#if pendingResolve && onTrashTrack}
+  <Modal
+    title="Resolve duplicates?"
+    titleId="library-resolve-dup-title"
+    maxWidth="max-w-md"
+    onClose={() => (pendingResolve = null)}
+  >
+    <p class="text-xs font-semibold tracking-wide text-emerald-700 uppercase dark:text-emerald-300">
+      Keep
+    </p>
+    <p class="mt-0.5 text-sm font-medium text-neutral-900 dark:text-neutral-100">
+      {pendingResolve.keep.filename}
+    </p>
+    <p class="mt-3 text-xs font-semibold tracking-wide text-red-700 uppercase dark:text-red-300">
+      Move to Trash ({pendingResolve.trash.length})
+    </p>
+    <ul class="mt-1 max-h-40 space-y-1 overflow-y-auto text-xs">
+      {#each pendingResolve.trash as t (t.id)}
+        <li class="rounded-md bg-neutral-100 px-2 py-1 font-mono break-all dark:bg-neutral-800">
+          {t.canonicalPath}
+        </li>
+      {/each}
+    </ul>
+    <p
+      role="alert"
+      class="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-800 dark:text-red-200"
+    >
+      Files move to your OS Trash and are removed from Gordium. Gordium's Undo cannot restore
+      trashed files.
+    </p>
+
+    {#snippet footer()}
+      <button
+        type="button"
+        onclick={() => (pendingResolve = null)}
+        class="rounded-lg border border-neutral-300 px-3.5 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        disabled={isBusy || isResolving}
+        onclick={() => void confirmResolveDuplicates()}
+        class="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
+      >
+        {isResolving ? 'Resolving…' : 'Keep & trash others'}
+      </button>
+    {/snippet}
+  </Modal>
 {/if}
 
 {#if pendingTrashTrack && onTrashTrack}
