@@ -13,7 +13,7 @@ use crate::domain::stream_server::AudioStreamServer;
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
 
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, feature = "mcp-bridge"))]
     let builder = builder.plugin(tauri_plugin_mcp_bridge::init());
 
     builder

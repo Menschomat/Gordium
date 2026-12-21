@@ -1,6 +1,6 @@
 use std::collections::HashSet;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -11,9 +11,20 @@ use super::model::TrackRecord;
 
 const USER_AGENT: &str = "Gordium/0.1.0 (desktop DJ library tool)";
 const MIN_REQUEST_INTERVAL: Duration = Duration::from_millis(1100);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const MB_BASE_URL: &str = "https://musicbrainz.org/ws/2/recording/";
 
 static LAST_REQUEST: Mutex<Option<Instant>> = Mutex::new(None);
+static MB_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+
+fn mb_agent() -> &'static ureq::Agent {
+    MB_AGENT.get_or_init(|| {
+        let config = ureq::Agent::config_builder()
+            .timeout_global(Some(REQUEST_TIMEOUT))
+            .build();
+        ureq::Agent::new_with_config(config)
+    })
+}
 
 const MIX_WORDS: &[&str] = &[
     "extended",
@@ -402,7 +413,8 @@ pub fn lookup_musicbrainz(
         "{MB_BASE_URL}?query={}&fmt=json&limit=8",
         percent_encode(trimmed)
     );
-    let mut response = ureq::get(&url)
+    let mut response = mb_agent()
+        .get(&url)
         .header("User-Agent", USER_AGENT)
         .header("Accept", "application/json")
         .call()

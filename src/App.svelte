@@ -146,7 +146,6 @@
       if (loadedProfiles.length > 0 && !loadedProfiles.some((p) => p.id === selectedPlayerId)) {
         selectedPlayerId = loadedProfiles[0]?.id ?? '';
       }
-      await refreshCompatibility(selectedPlayerId);
     } catch (err: unknown) {
       showError(err);
     } finally {
@@ -156,7 +155,7 @@
 
   $effect(() => {
     const pid = selectedPlayerId;
-    void snapshot.counts.total;
+    void snapshot;
     if (!isLoading && pid) {
       void refreshCompatibility(pid);
     }
@@ -434,12 +433,11 @@
     return true;
   }
 
-  async function handleSelectPlayer(playerId: string) {
+  function handleSelectPlayer(playerId: string) {
     selectedPlayerId = playerId;
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem('gordium.playerProfile', playerId);
     }
-    await refreshCompatibility(playerId);
   }
 
   async function handleRecordPlaybackReport(
@@ -470,6 +468,7 @@
   }
 
   function handleGlobalKeydown(event: KeyboardEvent) {
+    if (activeTab === 'swipe') return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
       const target = event.target;
       const isTextInput =
@@ -499,7 +498,7 @@
           src="/gordium-logo.png"
           alt=""
           aria-hidden="true"
-          class="h-6 w-6 rounded-md object-cover ring-1 ring-neutral-700/60"
+          class="h-6 w-6 rounded-md object-cover ring-1 ring-neutral-300 dark:ring-neutral-700/60"
         />
         <h1 class="text-sm font-semibold tracking-tight">Gordium</h1>
       </div>
@@ -534,7 +533,7 @@
             <span
               class={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
                 activeTab === 'genres'
-                  ? 'bg-amber-500/25 text-amber-900'
+                  ? 'bg-amber-400/20 text-amber-200 dark:bg-amber-500/25 dark:text-amber-900'
                   : 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
               }`}
             >
@@ -558,7 +557,7 @@
             <span
               class={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
                 activeTab === 'swipe'
-                  ? 'bg-amber-500/25 text-amber-900'
+                  ? 'bg-amber-400/20 text-amber-200 dark:bg-amber-500/25 dark:text-amber-900'
                   : 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
               }`}
             >

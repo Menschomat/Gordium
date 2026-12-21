@@ -25,6 +25,7 @@ use super::resolution::{
 };
 
 const MAX_UNDO_HISTORY: usize = 50;
+const MAX_WAVEFORM_CACHE_ENTRIES: usize = 256;
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -182,6 +183,7 @@ impl LibraryStore {
         track_id: &str,
         buckets: usize,
     ) -> Result<WaveformData, String> {
+        let buckets = buckets.clamp(16, 200);
         let cache_key = format!("{track_id}:{buckets}");
         if let Ok(cache) = self.waveform_cache.lock()
             && let Some(cached) = cache.get(&cache_key)
@@ -194,6 +196,9 @@ impl LibraryStore {
         }
         let data = extract_waveform(&path, buckets)?;
         if let Ok(mut cache) = self.waveform_cache.lock() {
+            if cache.len() >= MAX_WAVEFORM_CACHE_ENTRIES && !cache.contains_key(&cache_key) {
+                cache.clear();
+            }
             cache.insert(cache_key, data.clone());
         }
         Ok(data)
