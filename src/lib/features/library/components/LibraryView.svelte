@@ -29,6 +29,7 @@
     genreDisplayLabel,
     trackDisplayTitle,
   } from '$lib/features/workspace/state/helpers';
+  import Modal from '$lib/ui/Modal.svelte';
   import BatchMetadataModal from './BatchMetadataModal.svelte';
   import ConvertFormatModal from './ConvertFormatModal.svelte';
   import FolderManagerModal from './FolderManagerModal.svelte';
@@ -54,6 +55,7 @@
     onPreviewRemoveRoot: (rootId: string) => Promise<ImpactPreview | null>;
     onRemoveRoot: (rootId: string) => Promise<void>;
     onRetryTrack: (trackId: string) => void;
+    onTrashTrack?: (trackId: string) => Promise<boolean>;
     onGoToSwipe: (mode?: 'fresh' | 'later') => void;
     onGoToReview: () => void;
     onPreviewConvert: (
@@ -135,6 +137,7 @@
     onPreviewRemoveRoot,
     onRemoveRoot,
     onRetryTrack,
+    onTrashTrack,
     onGoToSwipe,
     onGoToReview,
     onPreviewConvert,
@@ -159,6 +162,7 @@
   let convertTrackIds = $state<string[] | null>(null);
   let metadataTrackId = $state<string | null>(null);
   let batchMbTrackIds = $state<string[] | null>(null);
+  let pendingTrashTrack = $state<ResolvedTrackView | null>(null);
 
   let selectedFolderPath = $state('');
   let quickFilter = $state<QuickFilter>('all');
@@ -613,12 +617,27 @@
       </button>
     {/if}
 
-    {#if snapshot.counts.unavailable > 0}
-      <span
-        class="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-700 tabular-nums dark:text-red-300"
+    {#if snapshot.counts.unreadable > 0}
+      <button
+        type="button"
+        onclick={() => (quickFilter = quickFilter === 'unreadable' ? 'all' : 'unreadable')}
+        class="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-500/20 dark:text-red-300"
       >
-        {snapshot.counts.offline} offline · {snapshot.counts.unreadable} unreadable
-      </span>
+        <span>Broken files</span>
+        <span class="rounded-full bg-red-500/20 px-1.5 py-0.5 text-2xs font-semibold tabular-nums">
+          {snapshot.counts.unreadable}
+        </span>
+      </button>
+    {/if}
+
+    {#if snapshot.counts.offline > 0}
+      <button
+        type="button"
+        onclick={() => (quickFilter = quickFilter === 'offline' ? 'all' : 'offline')}
+        class="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-700 tabular-nums hover:bg-red-500/20 dark:text-red-300"
+      >
+        {snapshot.counts.offline} offline
+      </button>
     {/if}
 
     <div class="ml-auto flex items-center gap-2">
@@ -931,6 +950,12 @@
             onEditMetadata={(id) => (metadataTrackId = id)}
             onConvertTrack={(id) => (convertTrackIds = [id])}
             {onRetryTrack}
+            onTrashTrack={onTrashTrack
+              ? (id) => {
+                  const found = snapshot.tracks.find((t) => t.id === id) ?? null;
+                  if (found) pendingTrashTrack = found;
+                }
+              : undefined}
             {onRecordPlaybackReport}
             onClose={() => (showInspector = false)}
           />
@@ -991,4 +1016,53 @@
     {onApplyBatchMatches}
     onClose={() => (batchMbTrackIds = null)}
   />
+{/if}
+
+{#if pendingTrashTrack && onTrashTrack}
+  <Modal
+    title="Move broken file to Trash?"
+    titleId="library-trash-confirm-title"
+    maxWidth="max-w-md"
+    onClose={() => (pendingTrashTrack = null)}
+  >
+    <p class="text-sm font-medium text-neutral-900 dark:text-neutral-100">
+      {trackDisplayTitle(pendingTrashTrack)}
+    </p>
+    <p
+      class="mt-1 rounded-md bg-neutral-100 px-2.5 py-1.5 font-mono text-2xs break-all text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+    >
+      {pendingTrashTrack.canonicalPath}
+    </p>
+    <p
+      role="alert"
+      class="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-800 dark:text-red-200"
+    >
+      This moves the original audio file to your OS Trash and removes it from Gordium. You can
+      recover it from Trash, but Gordium's Undo button cannot restore trashed files.
+    </p>
+
+    {#snippet footer()}
+      <button
+        type="button"
+        onclick={() => (pendingTrashTrack = null)}
+        class="rounded-lg border border-neutral-300 px-3.5 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        disabled={isBusy}
+        onclick={() => {
+          const target = pendingTrashTrack;
+          pendingTrashTrack = null;
+          if (target) {
+            void onTrashTrack(target.id);
+          }
+        }}
+        class="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
+      >
+        Move to Trash
+      </button>
+    {/snippet}
+  </Modal>
 {/if}

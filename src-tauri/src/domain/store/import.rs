@@ -420,6 +420,9 @@ impl LibraryStore {
                     || track.file_size != info.file_size
                     || track.modified_ms != info.modified_ms
                     || track.codec != info.codec
+                    || (track.duration_secs.unwrap_or(-1.0) - info.duration_secs.unwrap_or(-1.0))
+                        .abs()
+                        > 0.5
                     || changed
                 {
                     track.title = info.title;

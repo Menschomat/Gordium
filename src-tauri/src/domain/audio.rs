@@ -284,6 +284,55 @@ fn extract_artwork_data_url(tagged: &lofty::file::TaggedFile) -> Option<String> 
     Some(format!("data:{mime};base64,{encoded}"))
 }
 
+enum ContainerIntegrity {
+    Ok,
+    StreamingHeader,
+    Broken(String),
+}
+
+fn inspect_container_integrity(path: &Path, file_size: u64) -> ContainerIntegrity {
+    if file_size == 0 {
+        return ContainerIntegrity::Broken("Empty file (0 bytes).".to_owned());
+    }
+    let Ok(mut file) = File::open(path) else {
+        return ContainerIntegrity::Ok;
+    };
+    let mut header = [0u8; 12];
+    if file.read_exact(&mut header).is_err() {
+        return ContainerIntegrity::Broken(
+            "File is too small to contain a valid audio header.".to_owned(),
+        );
+    }
+    let tolerance = 65_536u64;
+    if &header[0..4] == b"RIFF" && &header[8..12] == b"WAVE" {
+        let riff_size = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);
+        if riff_size == u32::MAX || riff_size == 0 {
+            return ContainerIntegrity::StreamingHeader;
+        }
+        let declared_total = u64::from(riff_size).saturating_add(8);
+        if declared_total > file_size.saturating_add(tolerance) {
+            return ContainerIntegrity::Broken(format!(
+                "Truncated WAV file: header declares {:.1} MB, only {:.1} MB on disk.",
+                declared_total as f64 / 1_048_576.0,
+                file_size as f64 / 1_048_576.0
+            ));
+        }
+    } else if &header[0..4] == b"FORM" && (&header[8..12] == b"AIFF" || &header[8..12] == b"AIFC") {
+        let form_size = u32::from_be_bytes([header[4], header[5], header[6], header[7]]);
+        if form_size > 0 && form_size != u32::MAX {
+            let declared_total = u64::from(form_size).saturating_add(8);
+            if declared_total > file_size.saturating_add(tolerance) {
+                return ContainerIntegrity::Broken(format!(
+                    "Truncated AIFF file: header declares {:.1} MB, only {:.1} MB on disk.",
+                    declared_total as f64 / 1_048_576.0,
+                    file_size as f64 / 1_048_576.0
+                ));
+            }
+        }
+    }
+    ContainerIntegrity::Ok
+}
+
 /// Probes whether Symphonia can open and decode at least one packet and extracts stream facts.
 fn probe_stream_facts(path: &Path) -> Result<ProbedStreamFacts, String> {
     let file = File::open(path).map_err(|e| format!("Unable to open file: {e}"))?;
@@ -424,26 +473,45 @@ pub fn read_track_metadata(path: &Path) -> ProbedTrackInfo {
     let mut channels = tag_channels;
     let mut is_pcm = false;
 
-    let availability = match probe_stream_facts(path) {
-        Ok(facts) => {
-            if duration_secs.is_none() {
-                duration_secs = facts.duration_secs;
+    let integrity = inspect_container_integrity(path, file_size);
+    let is_streaming_header = matches!(integrity, ContainerIntegrity::StreamingHeader);
+    let availability = match integrity {
+        ContainerIntegrity::Broken(reason) => TrackAvailability::Unreadable { reason },
+        ContainerIntegrity::Ok | ContainerIntegrity::StreamingHeader => {
+            match probe_stream_facts(path) {
+                Ok(facts) => {
+                    if duration_secs.is_none() {
+                        duration_secs = facts.duration_secs;
+                    }
+                    codec = facts.codec;
+                    if sample_rate_hz.is_none() {
+                        sample_rate_hz = facts.sample_rate_hz;
+                    }
+                    if bit_depth.is_none() {
+                        bit_depth = facts.bit_depth;
+                    }
+                    if channels.is_none() {
+                        channels = facts.channels;
+                    }
+                    is_pcm = facts.is_pcm;
+                    TrackAvailability::Available
+                }
+                Err(reason) => TrackAvailability::Unreadable { reason },
             }
-            codec = facts.codec;
-            if sample_rate_hz.is_none() {
-                sample_rate_hz = facts.sample_rate_hz;
-            }
-            if bit_depth.is_none() {
-                bit_depth = facts.bit_depth;
-            }
-            if channels.is_none() {
-                channels = facts.channels;
-            }
-            is_pcm = facts.is_pcm;
-            TrackAvailability::Available
         }
-        Err(reason) => TrackAvailability::Unreadable { reason },
     };
+
+    // Repair bogus durations on piped/streamed PCM WAVs whose RIFF size is 0xFFFFFFFF or 0.
+    if is_pcm && let (Some(sr), Some(bd), Some(ch)) = (sample_rate_hz, bit_depth, channels) {
+        let bytes_per_sec = (sr as f64) * (ch as f64) * (bd as f64 / 8.0);
+        if bytes_per_sec > 0.0 {
+            let implausible_duration = duration_secs
+                .is_some_and(|dur| dur * bytes_per_sec > (file_size as f64) * 2.0 + 65_536.0);
+            if is_streaming_header || implausible_duration {
+                duration_secs = Some((file_size.saturating_sub(44) as f64) / bytes_per_sec);
+            }
+        }
+    }
 
     // Distinguish calculated PCM bitrate from container-reported average bitrate.
     // Unknown values remain None (never 0).
@@ -694,4 +762,79 @@ pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, Str
         duration_secs: final_duration,
         peaks,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn temp_wav_path(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join("gordium-audio-tests");
+        let _ = fs::create_dir_all(&dir);
+        dir.join(format!("{name}-{}.wav", uuid::Uuid::new_v4()))
+    }
+
+    fn build_wav_bytes(riff_size: u32, data_chunk_size: u32, pcm_payload: &[u8]) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(44 + pcm_payload.len());
+        buf.extend_from_slice(b"RIFF");
+        buf.extend_from_slice(&riff_size.to_le_bytes());
+        buf.extend_from_slice(b"WAVE");
+        buf.extend_from_slice(b"fmt ");
+        buf.extend_from_slice(&16u32.to_le_bytes());
+        buf.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        buf.extend_from_slice(&2u16.to_le_bytes()); // stereo
+        buf.extend_from_slice(&44_100u32.to_le_bytes());
+        buf.extend_from_slice(&(44_100u32 * 4).to_le_bytes());
+        buf.extend_from_slice(&4u16.to_le_bytes());
+        buf.extend_from_slice(&16u16.to_le_bytes());
+        buf.extend_from_slice(b"data");
+        buf.extend_from_slice(&data_chunk_size.to_le_bytes());
+        buf.extend_from_slice(pcm_payload);
+        buf
+    }
+
+    #[test]
+    fn detects_truncated_wav_as_unreadable() {
+        let path = temp_wav_path("truncated");
+        let payload = vec![0u8; 4_096];
+        let declared_size = 10_000_000u32;
+        fs::write(
+            &path,
+            build_wav_bytes(declared_size, declared_size - 36, &payload),
+        )
+        .unwrap();
+
+        let info = read_track_metadata(&path);
+        let _ = fs::remove_file(&path);
+
+        match info.availability {
+            TrackAvailability::Unreadable { reason } => {
+                assert!(
+                    reason.contains("Truncated WAV"),
+                    "unexpected reason: {reason}"
+                );
+            }
+            other => panic!("expected Unreadable, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn repairs_streaming_wav_placeholder_duration() {
+        let path = temp_wav_path("streaming");
+        let one_sec_pcm = vec![0u8; 44_100 * 4];
+        fs::write(&path, build_wav_bytes(u32::MAX, u32::MAX, &one_sec_pcm)).unwrap();
+
+        let info = read_track_metadata(&path);
+        let _ = fs::remove_file(&path);
+
+        assert_eq!(info.availability, TrackAvailability::Available);
+        let dur = info.duration_secs.expect("expected duration_secs");
+        assert!(
+            (dur - 1.0).abs() < 0.1,
+            "expected ~1.0s duration, got {dur}"
+        );
+    }
 }

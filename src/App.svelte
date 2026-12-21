@@ -651,6 +651,7 @@
         onPreviewRemoveRoot={handlePreviewRemoveRoot}
         onRemoveRoot={handleRemoveRoot}
         onRetryTrack={(id) => void handleRetryTrack(id)}
+        onTrashTrack={handleTrashTrack}
         onGoToSwipe={handleGoToSwipe}
         onGoToReview={() => (activeTab = 'genres')}
         onPreviewConvert={handlePreviewConvert}

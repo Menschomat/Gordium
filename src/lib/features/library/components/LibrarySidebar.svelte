@@ -216,7 +216,7 @@
                 : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
             }`}
           >
-            <span>Unreadable</span>
+            <span>Broken / unreadable</span>
             <span class="tabular-nums opacity-70">{counts.unreadable}</span>
           </button>
         </li>

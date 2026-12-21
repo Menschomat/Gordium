@@ -26,6 +26,7 @@
     onEditMetadata: (trackId: string) => void;
     onConvertTrack: (trackId: string) => void;
     onRetryTrack: (trackId: string) => void;
+    onTrashTrack?: ((trackId: string) => void) | undefined;
     onRecordPlaybackReport: (
       trackId: string,
       playerId: string,
@@ -45,6 +46,7 @@
     onEditMetadata,
     onConvertTrack,
     onRetryTrack,
+    onTrashTrack,
     onRecordPlaybackReport,
     onClose,
   }: Props = $props();
@@ -242,8 +244,28 @@
             <div
               class="rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-red-800 dark:text-red-200"
             >
-              <p class="font-medium">Unreadable stream</p>
+              <p class="font-medium">Broken / unreadable file</p>
               <p class="mt-1 opacity-90">{track.availability.reason}</p>
+              <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onclick={() => onRetryTrack(track.id)}
+                  class="rounded-md border border-red-500/40 px-2 py-0.5 text-2xs font-medium hover:bg-red-500/15 disabled:opacity-50"
+                >
+                  Retry
+                </button>
+                {#if onTrashTrack}
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onclick={() => onTrashTrack(track.id)}
+                    class="rounded-md bg-red-600 px-2 py-0.5 text-2xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
+                  >
+                    Move to Trash
+                  </button>
+                {/if}
+              </div>
             </div>
           {/if}
         </div>
