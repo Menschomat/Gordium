@@ -164,6 +164,42 @@ pub fn write_metadata_to_file(
     Ok(())
 }
 
+/// Writes DJ metadata tags (`BPM`, `Key`, `Label`) into a standard tag-capable audio file in place.
+pub fn write_dj_tags_to_file(
+    path: &Path,
+    bpm: Option<f32>,
+    musical_key: Option<&str>,
+    label: Option<&str>,
+) -> Result<(), String> {
+    let tag_type = standard_tag_type_for_path(path)?;
+    let mut tagged = Probe::open(path)
+        .map_err(|e| format!("Failed to open audio file for DJ tag update: {e}"))?
+        .options(relaxed_tag_parse_options(false))
+        .read()
+        .map_err(|e| format!("Failed to read audio tags: {e}"))?;
+
+    if tagged.tag(tag_type).is_none() {
+        tagged.insert_tag(Tag::new(tag_type));
+    }
+    let tag = tagged
+        .tag_mut(tag_type)
+        .ok_or_else(|| "Unable to access standard tag container.".to_owned())?;
+
+    if let Some(b) = bpm.filter(|&v| v.is_finite() && v > 0.0) {
+        tag.insert_text(ItemKey::Bpm, format!("{}", b.round() as u32));
+    }
+    if let Some(k) = musical_key.map(str::trim).filter(|s| !s.is_empty()) {
+        tag.insert_text(ItemKey::InitialKey, k.to_owned());
+    }
+    if let Some(l) = label.map(str::trim).filter(|s| !s.is_empty()) {
+        tag.insert_text(ItemKey::Publisher, l.to_owned());
+    }
+
+    tag.save_to_path(path, relaxed_tag_write_options())
+        .map_err(|e| format!("Failed to write DJ tags to file: {e}"))?;
+    Ok(())
+}
+
 /// Replaces the front cover artwork on a standard tag-capable audio file in place.
 pub fn write_artwork_to_file(path: &Path, image_bytes: &[u8], mime: &str) -> Result<(), String> {
     use lofty::picture::{MimeType, Picture, PictureType};

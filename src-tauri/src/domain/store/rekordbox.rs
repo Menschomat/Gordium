@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::super::audio::{
-    is_id3_standard_format, write_genre_tags_to_file, write_metadata_to_file,
+    is_id3_standard_format, write_dj_tags_to_file, write_genre_tags_to_file, write_metadata_to_file,
 };
 use super::super::model::{RekordboxSettings, TrackAvailability, WorkspaceSnapshot};
 use super::super::rekordbox::{
@@ -124,7 +124,10 @@ impl LibraryStore {
                 || field_set.contains("artist")
                 || field_set.contains("album")
                 || field_set.contains("year")
-                || field_set.contains("genre");
+                || field_set.contains("genre")
+                || field_set.contains("bpm")
+                || field_set.contains("key")
+                || field_set.contains("label");
 
             if wants_file_tag_write && !is_id3_standard_format(&track.format) {
                 skipped_locked_count += 1;
@@ -137,6 +140,9 @@ impl LibraryStore {
             let mut next_album = None;
             let mut next_year = None;
             let mut next_genre = None;
+            let mut next_bpm = None;
+            let mut next_key = None;
+            let mut next_label = None;
             let mut changed = false;
 
             if field_set.contains("title")
@@ -172,19 +178,19 @@ impl LibraryStore {
             if field_set.contains("bpm")
                 && let Some(v) = rb.bpm
             {
-                track.bpm = Some(v);
+                next_bpm = Some(v);
                 changed = true;
             }
             if field_set.contains("key")
                 && let Some(ref v) = rb.musical_key
             {
-                track.musical_key = Some(v.clone());
+                next_key = Some(v.clone());
                 changed = true;
             }
             if field_set.contains("label")
                 && let Some(ref v) = rb.label
             {
-                track.label = Some(v.clone());
+                next_label = Some(v.clone());
                 changed = true;
             }
 
@@ -215,6 +221,17 @@ impl LibraryStore {
                         continue;
                     }
                 }
+                if (next_bpm.is_some() || next_key.is_some() || next_label.is_some())
+                    && let Err(err) = write_dj_tags_to_file(
+                        file_path,
+                        next_bpm,
+                        next_key.as_deref(),
+                        next_label.as_deref(),
+                    )
+                {
+                    failed.push(format!("{}: {err}", track.filename));
+                    continue;
+                }
             }
 
             if let Some(v) = next_title {
@@ -228,6 +245,15 @@ impl LibraryStore {
             }
             if let Some(v) = next_year {
                 track.year = Some(v);
+            }
+            if let Some(v) = next_bpm {
+                track.bpm = Some(v);
+            }
+            if let Some(v) = next_key {
+                track.musical_key = Some(v);
+            }
+            if let Some(v) = next_label {
+                track.label = Some(v);
             }
             if let Some(g) = next_genre {
                 track.original_genres = vec![g];

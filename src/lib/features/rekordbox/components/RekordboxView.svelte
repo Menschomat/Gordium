@@ -255,7 +255,7 @@
           }`}
         >
           <DownloadSimple size={13} aria-hidden="true" />
-          Pull to Files
+          Pull to Audio Files
         </button>
         <button
           type="button"
@@ -303,7 +303,7 @@
             onclick={() => void handlePullSelected()}
             class="rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-500 disabled:opacity-45"
           >
-            Write selected to files ({selectedIds.size})
+            Apply to audio files ({selectedIds.size})
           </button>
         </div>
       {/if}

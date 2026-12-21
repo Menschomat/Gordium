@@ -98,7 +98,7 @@ describe('RekordboxView', () => {
     expect(screen.queryByText('DJ Gordium')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Select all' }));
-    await user.click(screen.getByRole('button', { name: 'Write selected to files (1)' }));
+    await user.click(screen.getByRole('button', { name: 'Apply to audio files (1)' }));
     expect(onApplyPull).toHaveBeenCalledWith([{ trackId: 't-1', fields: ['genre'] }]);
 
     await user.click(screen.getByRole('button', { name: 'Push to Rekordbox' }));
