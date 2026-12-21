@@ -68,6 +68,14 @@ export function trackDisplayTitle(track: ResolvedTrackView): string {
   return track.title && track.title.trim().length > 0 ? track.title : track.filename;
 }
 
+/** Strips brackets, quotes, and search-control punctuation for external provider queries. */
+export function sanitizeSearchQuery(raw: string): string {
+  return raw
+    .replace(/['’]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
 export function isTrackSwipeEligible(track: ResolvedTrackView): boolean {
   return track.resolution.kind === 'missing' && track.availability.status === 'available';
 }

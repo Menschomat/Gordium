@@ -20,6 +20,7 @@
   import {
     genreDisplayLabel,
     isTrackSwipeEligible,
+    sanitizeSearchQuery,
     trackDisplayTitle,
     type SwipeMode,
   } from '$lib/features/workspace/state/helpers';
@@ -410,7 +411,9 @@
 
   async function handleOpenSoundCloudSearch() {
     if (!currentTrack) return;
-    const url = `https://soundcloud.com/search?q=${encodeURIComponent(buildSearchQuery(currentTrack))}`;
+    const rawQuery = buildSearchQuery(currentTrack);
+    const query = sanitizeSearchQuery(rawQuery) || rawQuery;
+    const url = `https://soundcloud.com/search?q=${encodeURIComponent(query)}`;
     try {
       await openExternalUrl(url);
       lastActionFeedback = 'Opened SoundCloud search in browser';

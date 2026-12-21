@@ -407,4 +407,41 @@ describe('SwipeView', () => {
     await fireEvent.keyDown(window, { key: '1' });
     expect(onAssignTrack).not.toHaveBeenCalled();
   });
+
+  it('sanitizes brackets and control punctuation in SoundCloud search queries', async () => {
+    const user = userEvent.setup();
+    const base = makeSwipeSnapshot();
+    const first = base.tracks[0];
+    expect(first).toBeDefined();
+    if (!first) return;
+
+    render(SwipeView, {
+      snapshot: {
+        ...base,
+        tracks: [
+          {
+            ...first,
+            artist: 'DJ Dreckisch',
+            title: 'Alarm [Master v3] (-1dB)',
+          },
+        ],
+      },
+      mode: 'fresh',
+      isBusy: false,
+      onModeChange: vi.fn(),
+      onAssignTrack: vi.fn().mockResolvedValue(true),
+      onDeferTrack: vi.fn().mockResolvedValue(true),
+      onTrashTrack: vi.fn().mockResolvedValue(true),
+      onUndo: vi.fn().mockResolvedValue(undefined),
+      onSetPinnedGenres: vi.fn().mockResolvedValue(undefined),
+      onCreateGenre: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn().mockResolvedValue(undefined),
+      onReturnToLibrary: vi.fn(),
+    });
+
+    await user.click(screen.getByRole('button', { name: 'SoundCloud' }));
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      'https://soundcloud.com/search?q=DJ%20Dreckisch%20Alarm%20Master%20v3%201dB',
+    );
+  });
 });

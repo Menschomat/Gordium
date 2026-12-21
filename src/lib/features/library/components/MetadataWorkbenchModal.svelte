@@ -7,7 +7,7 @@
   import Plus from 'phosphor-svelte/lib/Plus';
   import Trash from 'phosphor-svelte/lib/Trash';
   import Modal from '$lib/ui/Modal.svelte';
-  import { confidenceBadgeClass } from '$lib/features/workspace/state/helpers';
+  import { confidenceBadgeClass, sanitizeSearchQuery } from '$lib/features/workspace/state/helpers';
   import { onMount } from 'svelte';
   import {
     formatDuration,
@@ -157,8 +157,12 @@
   }
 
   function buildProviderSearchUrl(provider: 'SoundCloud' | 'Beatport' | 'MusicBrainz'): string {
-    const q = encodeURIComponent(searchQuery.trim() || track.filename);
-    if (provider === 'SoundCloud') return `https://soundcloud.com/search?q=${q}`;
+    const raw = searchQuery.trim() || track.filename;
+    if (provider === 'SoundCloud') {
+      const sanitized = sanitizeSearchQuery(raw) || raw;
+      return `https://soundcloud.com/search?q=${encodeURIComponent(sanitized)}`;
+    }
+    const q = encodeURIComponent(raw);
     if (provider === 'Beatport') return `https://www.beatport.com/search?q=${q}`;
     return `https://musicbrainz.org/search?type=recording&query=${q}`;
   }
