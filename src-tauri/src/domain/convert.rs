@@ -548,6 +548,11 @@ fn transcode_to_aiff(
             let packet = match format.next_packet() {
                 Ok(Some(packet)) => packet,
                 Ok(None) => break,
+                Err(SymphoniaError::IoError(err))
+                    if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+                {
+                    break;
+                }
                 Err(SymphoniaError::ResetRequired) => {
                     decoder.reset();
                     continue;
@@ -670,6 +675,11 @@ fn transcode_to_aiff(
         let packet = match format.next_packet() {
             Ok(Some(packet)) => packet,
             Ok(None) => break,
+            Err(SymphoniaError::IoError(err))
+                if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
+                break;
+            }
             Err(SymphoniaError::ResetRequired) => {
                 decoder.reset();
                 continue;
@@ -1185,5 +1195,52 @@ mod tests {
         assert_eq!(upd.sample_rate_hz, Some(48_000));
         assert_eq!(upd.preserved_genres, vec!["Techno".to_owned()]);
         assert!((upd.duration_secs.unwrap_or(0.0) - 0.25).abs() < 0.05);
+    }
+
+    #[test]
+    fn transcodes_streaming_wav_with_placeholder_size_to_aiff() {
+        let dir = std::env::temp_dir().join("gordium-convert-tests");
+        let _ = fs::create_dir_all(&dir);
+        let id = uuid::Uuid::new_v4();
+        let wav_path = dir.join(format!("streaming-{id}.wav"));
+        let aiff_path = dir.join(format!("streaming-{id}.aiff"));
+
+        let sample_rate = 44_100u32;
+        let channels = 2u16;
+        let pcm_payload = vec![0u8; sample_rate as usize * channels as usize * 2];
+        let mut wav = Vec::with_capacity(44 + pcm_payload.len());
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&u32::MAX.to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&channels.to_le_bytes());
+        wav.extend_from_slice(&sample_rate.to_le_bytes());
+        wav.extend_from_slice(&(sample_rate * u32::from(channels) * 2).to_le_bytes());
+        wav.extend_from_slice(&(channels * 2).to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&u32::MAX.to_le_bytes());
+        wav.extend_from_slice(&pcm_payload);
+        fs::write(&wav_path, &wav).unwrap();
+
+        let cancel = AtomicBool::new(false);
+        let result = transcode_to_aiff(&wav_path, &aiff_path, None, &cancel);
+        let _ = fs::remove_file(&wav_path);
+        let _ = fs::remove_file(&aiff_path);
+
+        let meta = match result {
+            Ok(meta) => meta,
+            Err(TranscodeError::Canceled) => panic!("transcode was unexpectedly canceled"),
+            Err(TranscodeError::Failed(err)) => panic!("transcode failed: {err}"),
+        };
+        assert_eq!(meta.sample_rate, 44_100);
+        assert_eq!(meta.channels, 2);
+        assert!(
+            (meta.duration_secs - 1.0).abs() < 0.1,
+            "unexpected duration: {}",
+            meta.duration_secs
+        );
     }
 }

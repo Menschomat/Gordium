@@ -436,6 +436,11 @@ fn probe_stream_facts(path: &Path) -> Result<ProbedStreamFacts, String> {
             Ok(None) => {
                 return Err("Audio file contains no playable frames".to_owned());
             }
+            Err(SymphoniaError::IoError(err))
+                if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
+                return Err("Audio file contains no playable frames".to_owned());
+            }
             Err(SymphoniaError::ResetRequired) => {
                 decoder.reset();
             }
@@ -715,6 +720,11 @@ pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, Str
                     }
                     Ok(Some(_)) => continue,
                     Ok(None) => break,
+                    Err(SymphoniaError::IoError(err))
+                        if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+                    {
+                        break;
+                    }
                     Err(SymphoniaError::ResetRequired) => {
                         decoder.reset();
                         continue;
@@ -755,6 +765,11 @@ pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, Str
             let packet = match format.next_packet() {
                 Ok(Some(packet)) => packet,
                 Ok(None) => break,
+                Err(SymphoniaError::IoError(err))
+                    if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+                {
+                    break;
+                }
                 Err(SymphoniaError::ResetRequired) => {
                     decoder.reset();
                     continue;
