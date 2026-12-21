@@ -690,7 +690,7 @@
           />
         {/if}
         <div class="min-w-0 flex-1">
-          <div class="flex items-start justify-between gap-2">
+          <div class="flex items-start justify-between gap-3">
             <div class="min-w-0 flex-1">
               <h2 class="truncate text-lg font-semibold tracking-tight">
                 {trackDisplayTitle(currentTrack)}
@@ -698,33 +698,71 @@
               <p class="truncate text-sm text-neutral-600 dark:text-neutral-400">
                 {currentTrack.artist ?? 'Unknown artist'}
               </p>
+              <p class="mt-1 text-xs text-neutral-500 tabular-nums dark:text-neutral-400">
+                {currentTrack.format} · {formatDuration(currentTrack.durationSecs)} · Swipe card left
+                or right for Later
+              </p>
             </div>
-            <div class="flex shrink-0 items-center gap-1.5" data-no-swipe="true">
-              <button
-                type="button"
-                onclick={() => void handleOpenSoundCloudSearch()}
-                title="Search this track on SoundCloud in browser"
-                class="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
-              >
-                <ArrowSquareOut size={13} aria-hidden="true" />
-                SoundCloud
-              </button>
-              <button
-                type="button"
-                disabled={isBusy || !canLookupMetadata}
-                onclick={() => (isMetadataOpen = true)}
-                title="Look up this track on MusicBrainz"
-                class="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-200"
-              >
-                <MagnifyingGlass size={13} aria-hidden="true" />
-                MusicBrainz
-              </button>
+            <div class="flex shrink-0 flex-col items-end gap-1.5" data-no-swipe="true">
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onclick={() => void handleOpenSoundCloudSearch()}
+                  title="Search this track on SoundCloud in browser"
+                  class="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                >
+                  <ArrowSquareOut size={13} aria-hidden="true" />
+                  SoundCloud
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy || !canLookupMetadata}
+                  onclick={() => (isMetadataOpen = true)}
+                  title="Look up this track on MusicBrainz"
+                  class="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-200"
+                >
+                  <MagnifyingGlass size={13} aria-hidden="true" />
+                  MusicBrainz
+                </button>
+              </div>
+              {#if onSyncSoundCloud}
+                <form
+                  onsubmit={(event) => {
+                    event.preventDefault();
+                    void handleSyncSoundCloudSubmit();
+                  }}
+                  ondragover={(event) => {
+                    event.preventDefault();
+                    isDropActive = true;
+                  }}
+                  ondragleave={() => (isDropActive = false)}
+                  ondrop={handleSoundCloudDrop}
+                  class={`flex w-56 items-center gap-1.5 rounded-lg border border-dashed px-2 py-1 text-2xs transition-colors ${
+                    isDropActive
+                      ? 'border-amber-500 bg-amber-500/10'
+                      : 'border-neutral-300 bg-neutral-50/70 dark:border-neutral-700 dark:bg-neutral-950/40'
+                  }`}
+                >
+                  <label for="swipe-soundcloud-url" class="sr-only">SoundCloud track URL</label>
+                  <input
+                    id="swipe-soundcloud-url"
+                    type="url"
+                    bind:value={soundCloudUrl}
+                    disabled={isSyncingSoundCloud || isBusy}
+                    placeholder="Drop SoundCloud link…"
+                    class="min-w-0 flex-1 bg-transparent text-2xs outline-none placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!soundCloudUrl.trim() || isSyncingSoundCloud || isBusy}
+                    class="shrink-0 rounded bg-amber-600 px-2 py-0.5 text-2xs font-medium text-white hover:bg-amber-500 disabled:opacity-40"
+                  >
+                    {isSyncingSoundCloud ? '…' : 'Sync'}
+                  </button>
+                </form>
+              {/if}
             </div>
           </div>
-          <p class="mt-1 text-xs text-neutral-500 tabular-nums dark:text-neutral-400">
-            {currentTrack.format} · {formatDuration(currentTrack.durationSecs)} · Swipe card left or right
-            for Later
-          </p>
         </div>
       </div>
 
@@ -738,44 +776,6 @@
           onSkipRequested={() => void handleDefer()}
         />
       </div>
-
-      {#if onSyncSoundCloud}
-        <form
-          data-no-swipe="true"
-          onsubmit={(event) => {
-            event.preventDefault();
-            void handleSyncSoundCloudSubmit();
-          }}
-          ondragover={(event) => {
-            event.preventDefault();
-            isDropActive = true;
-          }}
-          ondragleave={() => (isDropActive = false)}
-          ondrop={handleSoundCloudDrop}
-          class={`mt-3 flex items-center gap-2 rounded-lg border border-dashed px-2.5 py-1.5 text-xs transition-colors ${
-            isDropActive
-              ? 'border-amber-500 bg-amber-500/10'
-              : 'border-neutral-300 bg-neutral-50/70 dark:border-neutral-700 dark:bg-neutral-950/40'
-          }`}
-        >
-          <label for="swipe-soundcloud-url" class="sr-only">SoundCloud track URL</label>
-          <input
-            id="swipe-soundcloud-url"
-            type="url"
-            bind:value={soundCloudUrl}
-            disabled={isSyncingSoundCloud || isBusy}
-            placeholder="Drop or paste SoundCloud link to sync info & cover…"
-            class="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
-          />
-          <button
-            type="submit"
-            disabled={!soundCloudUrl.trim() || isSyncingSoundCloud || isBusy}
-            class="shrink-0 rounded-md bg-amber-600 px-2.5 py-1 text-2xs font-medium text-white hover:bg-amber-500 disabled:opacity-40"
-          >
-            {isSyncingSoundCloud ? 'Syncing…' : 'Sync'}
-          </button>
-        </form>
-      {/if}
     </article>
 
     <!-- Fixed action buttons below card -->
