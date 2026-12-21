@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use super::audio::{extract_waveform, is_id3_standard_format, write_genre_tags_to_file};
+use super::duplicates::analyze_duplicates;
 use super::model::{
-    LibraryState, SCHEMA_VERSION, TrackAvailability, TrackRecord, UndoResult, WaveformData,
-    WorkspaceSnapshot,
+    DuplicateGroupView, LibraryState, SCHEMA_VERSION, TrackAvailability, TrackRecord, UndoResult,
+    WaveformData, WorkspaceSnapshot,
 };
 use super::resolution::compute_workspace_views;
 
@@ -28,6 +29,7 @@ pub(super) struct StoreInner {
     pub(super) state_path: PathBuf,
     pub(super) state: LibraryState,
     pub(super) undo_stack: Vec<UndoEntry>,
+    pub(super) duplicate_groups: Vec<DuplicateGroupView>,
 }
 
 pub struct LibraryStore {
@@ -48,25 +50,39 @@ impl LibraryStore {
             LibraryState::default()
         };
 
+        let duplicate_groups = analyze_duplicates(&state.tracks);
+
         Ok(Self {
             inner: Mutex::new(StoreInner {
                 state,
                 undo_stack: Vec::new(),
                 state_path,
+                duplicate_groups,
             }),
             waveform_cache: Mutex::new(HashMap::new()),
         })
     }
 
+    pub(super) fn refresh_duplicates(inner: &mut StoreInner) {
+        inner.duplicate_groups = analyze_duplicates(&inner.state.tracks);
+    }
+
     fn build_snapshot(inner: &StoreInner) -> WorkspaceSnapshot {
-        let (tracks, genres, review_groups, counts) =
+        let (tracks, genres, review_groups, mut counts) =
             compute_workspace_views(&inner.state.tracks, &inner.state.genres, &inner.state.rules);
+        let duplicate_track_ids: HashSet<&str> = inner
+            .duplicate_groups
+            .iter()
+            .flat_map(|g| g.track_ids.iter().map(String::as_str))
+            .collect();
+        counts.duplicates = duplicate_track_ids.len();
         WorkspaceSnapshot {
             roots: inner.state.roots.clone(),
             tracks,
             genres,
             rules: inner.state.rules.clone(),
             review_groups,
+            duplicate_groups: inner.duplicate_groups.clone(),
             pinned_genre_ids: inner.state.pinned_genre_ids.clone(),
             counts,
             undo_label: inner.undo_stack.last().map(|u| u.label.clone()),
@@ -194,6 +210,7 @@ impl LibraryStore {
         }
 
         inner.state = next_state;
+        Self::refresh_duplicates(&mut inner);
         let snapshot = Self::build_snapshot(&inner);
         Ok(UndoResult {
             undone_label: entry.label,

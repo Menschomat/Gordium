@@ -185,6 +185,17 @@ export interface ReviewGroupView {
   conflictReason: string | null;
 }
 
+export type DuplicateMatchKind = 'exact_file' | 'same_track';
+
+export interface DuplicateGroupView {
+  id: string;
+  kind: DuplicateMatchKind;
+  label: string;
+  reason: string;
+  trackIds: string[];
+  recommendedKeepId: string;
+}
+
 export interface WorkspaceCounts {
   total: number;
   assigned: number;
@@ -196,6 +207,7 @@ export interface WorkspaceCounts {
   unavailable: number;
   offline: number;
   unreadable: number;
+  duplicates: number;
 }
 
 export interface WorkspaceSnapshot {
@@ -204,6 +216,7 @@ export interface WorkspaceSnapshot {
   genres: GenreView[];
   rules: GenreRule[];
   reviewGroups: ReviewGroupView[];
+  duplicateGroups: DuplicateGroupView[];
   pinnedGenreIds: string[];
   counts: WorkspaceCounts;
   undoLabel: string | null;
@@ -216,6 +229,7 @@ export interface ImportSummary {
   updated: number;
   duplicatesSkipped: number;
   unreadable: number;
+  duplicateGroups: number;
 }
 
 export interface RescanSummary {
@@ -224,6 +238,7 @@ export interface RescanSummary {
   markedOffline: number;
   tagsChanged: number;
   unreadable: number;
+  duplicateGroups: number;
 }
 
 export interface ImpactPreview {

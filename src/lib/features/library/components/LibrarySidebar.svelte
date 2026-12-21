@@ -12,7 +12,8 @@
     | 'reported_fail'
     | 'mismatch'
     | 'offline'
-    | 'unreadable';
+    | 'unreadable'
+    | 'duplicates';
 
   export interface FolderTreeRow {
     path: string;
@@ -141,6 +142,22 @@
           <span class="tabular-nums opacity-70">{counts.lockedFormat}</span>
         </button>
       </li>
+      {#if counts.duplicates > 0}
+        <li>
+          <button
+            type="button"
+            onclick={() => onQuickFilterChange('duplicates')}
+            class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
+              quickFilter === 'duplicates'
+                ? 'bg-amber-500/20 font-medium text-amber-900 dark:text-amber-200'
+                : 'text-amber-800 hover:bg-amber-500/10 dark:text-amber-300 dark:hover:bg-amber-500/15'
+            }`}
+          >
+            <span>Duplicates</span>
+            <span class="tabular-nums opacity-80">{counts.duplicates}</span>
+          </button>
+        </li>
+      {/if}
       {#if incompatibleCount > 0}
         <li>
           <button

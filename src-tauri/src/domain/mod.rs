@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod convert;
+pub mod duplicates;
 pub mod metadata;
 pub mod model;
 pub mod musicbrainz;

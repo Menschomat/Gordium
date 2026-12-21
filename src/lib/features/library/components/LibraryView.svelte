@@ -12,6 +12,7 @@
     type ConversionPreview,
     type ConversionReport,
     type ConversionTargetFormat,
+    type DuplicateGroupView,
     type GenreView,
     type ImpactPreview,
     type MusicBrainzCandidate,
@@ -109,7 +110,8 @@
     | 'reported_fail'
     | 'mismatch'
     | 'offline'
-    | 'unreadable';
+    | 'unreadable'
+    | 'duplicates';
 
   type SortKey =
     | 'title'
@@ -383,6 +385,16 @@
     };
   }
 
+  const duplicateGroupByTrackId = $derived.by(() => {
+    const map = new SvelteMap<string, DuplicateGroupView>();
+    for (const group of snapshot.duplicateGroups) {
+      for (const tid of group.trackIds) {
+        map.set(tid, group);
+      }
+    }
+    return map;
+  });
+
   const filteredTracks = $derived.by(() => {
     const query = searchQuery.trim().toLowerCase();
     const list = snapshot.tracks.filter((track) => {
@@ -429,6 +441,7 @@
       if (quickFilter === 'mismatch' && !track.extensionMismatch) return false;
       if (quickFilter === 'offline' && track.availability.status !== 'offline') return false;
       if (quickFilter === 'unreadable' && track.availability.status !== 'unreadable') return false;
+      if (quickFilter === 'duplicates' && !duplicateGroupByTrackId.has(track.id)) return false;
 
       if (!query) return true;
       const haystack = [
@@ -446,6 +459,20 @@
     });
 
     const dir = sortDir === 'asc' ? 1 : -1;
+    if (quickFilter === 'duplicates') {
+      const groupOrder = new SvelteMap<string, number>();
+      snapshot.duplicateGroups.forEach((g, idx) => groupOrder.set(g.id, idx));
+      return [...list].sort((a, b) => {
+        const ga = duplicateGroupByTrackId.get(a.id);
+        const gb = duplicateGroupByTrackId.get(b.id);
+        const oa = ga ? (groupOrder.get(ga.id) ?? 0) : 0;
+        const ob = gb ? (groupOrder.get(gb.id) ?? 0) : 0;
+        if (oa !== ob) return oa - ob;
+        const ia = ga ? ga.trackIds.indexOf(a.id) : 0;
+        const ib = gb ? gb.trackIds.indexOf(b.id) : 0;
+        return ia - ib;
+      });
+    }
     return [...list].sort((a, b) => {
       switch (sortKey) {
         case 'artist':
@@ -474,6 +501,20 @@
   const activeTrack = $derived(
     activeTrackId ? (snapshot.tracks.find((t) => t.id === activeTrackId) ?? null) : null,
   );
+  const activeDuplicateGroup = $derived(
+    activeTrack ? (duplicateGroupByTrackId.get(activeTrack.id) ?? null) : null,
+  );
+  const activeDuplicatePeers = $derived.by<ResolvedTrackView[]>(() => {
+    if (!activeDuplicateGroup || !activeTrack) return [];
+    const byId = new SvelteMap<string, ResolvedTrackView>();
+    for (const t of snapshot.tracks) {
+      byId.set(t.id, t);
+    }
+    return activeDuplicateGroup.trackIds
+      .filter((id) => id !== activeTrack.id)
+      .map((id) => byId.get(id))
+      .filter((t): t is ResolvedTrackView => Boolean(t));
+  });
   const metaTrack = $derived(
     metadataTrackId ? (snapshot.tracks.find((t) => t.id === metadataTrackId) ?? null) : null,
   );
@@ -629,6 +670,21 @@
         <span>Broken files</span>
         <span class="rounded-full bg-red-500/20 px-1.5 py-0.5 text-2xs font-semibold tabular-nums">
           {snapshot.counts.unreadable}
+        </span>
+      </button>
+    {/if}
+
+    {#if snapshot.duplicateGroups.length > 0}
+      <button
+        type="button"
+        onclick={() => (quickFilter = quickFilter === 'duplicates' ? 'all' : 'duplicates')}
+        class="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-500/20 dark:text-amber-200"
+      >
+        <span>Duplicates</span>
+        <span
+          class="rounded-full bg-amber-500/25 px-1.5 py-0.5 text-2xs font-semibold tabular-nums"
+        >
+          {snapshot.duplicateGroups.length} groups ({snapshot.counts.duplicates})
         </span>
       </button>
     {/if}
@@ -950,6 +1006,9 @@
             compatibility={activeTrack
               ? (compatibilityByTrackId.get(activeTrack.id) ?? null)
               : null}
+            duplicateGroup={activeDuplicateGroup}
+            duplicatePeers={activeDuplicatePeers}
+            onSelectTrack={(id) => (activeTrackId = id)}
             onEditMetadata={(id) => (metadataTrackId = id)}
             onConvertTrack={(id) => {
               convertForPlayer = false;

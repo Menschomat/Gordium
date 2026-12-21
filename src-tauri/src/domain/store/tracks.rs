@@ -122,6 +122,7 @@ impl LibraryStore {
         let before = inner.state.clone();
         inner.state.tracks.retain(|t| t.id != track_id);
         Self::commit(&mut inner, None, Vec::new(), before)?;
+        Self::refresh_duplicates(&mut inner);
 
         // Drop any cached waveform entries for the removed track.
         let prefix = format!("{track_id}:");
@@ -194,6 +195,7 @@ impl LibraryStore {
                 }
             }
             Self::commit(&mut inner, None, Vec::new(), before)?;
+            Self::refresh_duplicates(&mut inner);
 
             if let Ok(mut cache) = self.waveform_cache.lock() {
                 for id in evicted_ids {
@@ -318,6 +320,7 @@ impl LibraryStore {
             Vec::new(),
             before,
         )?;
+        Self::refresh_duplicates(&mut inner);
         Ok(Self::build_snapshot(&inner))
     }
 
@@ -396,6 +399,7 @@ impl LibraryStore {
             Vec::new(),
             before,
         )?;
+        Self::refresh_duplicates(&mut inner);
         Ok(Self::build_snapshot(&inner))
     }
 

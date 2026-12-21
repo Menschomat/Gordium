@@ -9,6 +9,7 @@
     formatChannels,
     formatDuration,
     formatSampleRate,
+    type DuplicateGroupView,
     type GenreView,
     type PlaybackReportStatus,
     type PlayerProfile,
@@ -23,6 +24,9 @@
     isBusy: boolean;
     playerProfile: PlayerProfile | null;
     compatibility: TrackCompatibilityReport | null;
+    duplicateGroup?: DuplicateGroupView | null | undefined;
+    duplicatePeers?: ResolvedTrackView[] | undefined;
+    onSelectTrack?: ((trackId: string) => void) | undefined;
     onEditMetadata: (trackId: string) => void;
     onConvertTrack: (trackId: string) => void;
     onMakeCompatible?: ((trackId: string) => void) | undefined;
@@ -44,6 +48,9 @@
     isBusy,
     playerProfile,
     compatibility,
+    duplicateGroup = null,
+    duplicatePeers = [],
+    onSelectTrack,
     onEditMetadata,
     onConvertTrack,
     onMakeCompatible,
@@ -185,13 +192,83 @@
       </div>
 
       <!-- Actionable findings (separate from playback) -->
-      {#if track.format.toUpperCase() === 'WAV' || track.extensionMismatch || track.availability.status !== 'available'}
+      {#if duplicateGroup || track.format.toUpperCase() === 'WAV' || track.extensionMismatch || track.availability.status !== 'available'}
         <div class="flex flex-col gap-2">
           <h3
             class="text-2xs font-semibold tracking-wide text-neutral-500 uppercase dark:text-neutral-400"
           >
             Findings
           </h3>
+
+          {#if duplicateGroup}
+            <div
+              class="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-amber-900 dark:text-amber-200"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <p class="font-medium">
+                  Duplicate ({duplicateGroup.kind === 'exact_file' ? 'exact file' : 'same track'})
+                </p>
+                {#if track.id === duplicateGroup.recommendedKeepId}
+                  <span
+                    class="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-2xs font-semibold text-emerald-800 dark:text-emerald-200"
+                  >
+                    Recommended keep
+                  </span>
+                {/if}
+              </div>
+              <p class="mt-1 opacity-90">{duplicateGroup.reason}</p>
+              {#if duplicatePeers.length > 0}
+                <ul class="mt-2 space-y-1.5">
+                  {#each duplicatePeers as peer (peer.id)}
+                    <li
+                      class="rounded-md border border-amber-500/25 bg-white/70 p-2 text-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-200"
+                    >
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="min-w-0 truncate font-medium">{peer.filename}</span>
+                        {#if peer.id === duplicateGroup.recommendedKeepId}
+                          <span
+                            class="shrink-0 rounded bg-emerald-500/15 px-1 py-0.5 text-2xs font-medium text-emerald-700 dark:text-emerald-300"
+                          >
+                            Keep
+                          </span>
+                        {/if}
+                      </div>
+                      <p
+                        class="mt-0.5 text-2xs text-neutral-500 tabular-nums dark:text-neutral-400"
+                      >
+                        {peer.format} · {formatBitrate(peer.bitrateKbps, peer.bitrateKind)} ·
+                        {formatBytes(peer.fileSize)}
+                      </p>
+                      <p class="truncate font-mono text-2xs text-neutral-500 dark:text-neutral-400">
+                        {peer.folderPath}
+                      </p>
+                      <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {#if onSelectTrack}
+                          <button
+                            type="button"
+                            onclick={() => onSelectTrack(peer.id)}
+                            class="rounded border border-neutral-300 px-2 py-0.5 text-2xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                          >
+                            Inspect
+                          </button>
+                        {/if}
+                        {#if onTrashTrack}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onclick={() => onTrashTrack(peer.id)}
+                            class="rounded bg-red-600 px-2 py-0.5 text-2xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
+                          >
+                            Move to Trash
+                          </button>
+                        {/if}
+                      </div>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </div>
+          {/if}
 
           {#if track.format.toUpperCase() === 'WAV'}
             <div

@@ -214,7 +214,7 @@
     const [summary, next] = res;
     snapshot = next;
     showStatus(
-      `Imported ${summary.added} new, ${summary.updated} updated, ${summary.duplicatesSkipped} already tracked${summary.unreadable > 0 ? `, ${summary.unreadable} unreadable` : ''}. Originals untouched.`,
+      `Imported ${summary.added} new, ${summary.updated} updated, ${summary.duplicatesSkipped} already tracked${summary.unreadable > 0 ? `, ${summary.unreadable} unreadable` : ''}${summary.duplicateGroups > 0 ? `, ${summary.duplicateGroups} duplicate group(s)` : ''}. Originals untouched.`,
     );
   }
 
@@ -235,7 +235,7 @@
     const [summary, next] = res;
     snapshot = next;
     showStatus(
-      `Rescan complete: ${summary.newlyAdded} added, ${summary.updated} updated, ${summary.markedOffline} offline, ${summary.tagsChanged} changed tag(s).`,
+      `Rescan complete: ${summary.newlyAdded} added, ${summary.updated} updated, ${summary.markedOffline} offline, ${summary.tagsChanged} changed tag(s)${summary.duplicateGroups > 0 ? `, ${summary.duplicateGroups} duplicate group(s)` : ''}.`,
     );
   }
 

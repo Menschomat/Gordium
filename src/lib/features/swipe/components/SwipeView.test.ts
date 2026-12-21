@@ -132,6 +132,7 @@ function makeSwipeSnapshot(deferredB = false): WorkspaceSnapshot {
       unavailable: 0,
       offline: 0,
       unreadable: 0,
+      duplicates: 0,
     },
     undoLabel: 'Previous action',
     undoCount: 1,

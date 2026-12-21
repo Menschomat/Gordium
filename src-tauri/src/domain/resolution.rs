@@ -548,6 +548,7 @@ pub fn compute_workspace_views(
         unavailable: offline_count + unreadable_count,
         offline: offline_count,
         unreadable: unreadable_count,
+        duplicates: 0,
     };
 
     (resolved_tracks, genre_views, review_groups, counts)

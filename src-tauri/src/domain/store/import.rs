@@ -194,6 +194,7 @@ impl LibraryStore {
 
         // Import is not a destructive taxonomy edit; persist directly without pushing undo.
         Self::commit(&mut inner, None, Vec::new(), before)?;
+        Self::refresh_duplicates(&mut inner);
 
         let summary = ImportSummary {
             root,
@@ -201,6 +202,7 @@ impl LibraryStore {
             updated,
             duplicates_skipped,
             unreadable,
+            duplicate_groups: inner.duplicate_groups.len(),
         };
         Ok((summary, Self::build_snapshot(&inner)))
     }
@@ -319,6 +321,7 @@ impl LibraryStore {
             Vec::new(),
             before,
         )?;
+        Self::refresh_duplicates(&mut inner);
         Ok(Self::build_snapshot(&inner))
     }
 
@@ -495,6 +498,7 @@ impl LibraryStore {
         }
 
         Self::commit(&mut inner, None, Vec::new(), before)?;
+        Self::refresh_duplicates(&mut inner);
 
         let summary = RescanSummary {
             updated,
@@ -502,6 +506,7 @@ impl LibraryStore {
             marked_offline,
             tags_changed,
             unreadable,
+            duplicate_groups: inner.duplicate_groups.len(),
         };
         Ok((summary, Self::build_snapshot(&inner)))
     }

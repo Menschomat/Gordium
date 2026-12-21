@@ -131,6 +131,7 @@ function makeAfroHouseSnapshot(): WorkspaceSnapshot {
       unavailable: 0,
       offline: 0,
       unreadable: 0,
+      duplicates: 0,
     },
   };
 }

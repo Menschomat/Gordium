@@ -124,6 +124,7 @@ function makeLibrarySnapshot(): WorkspaceSnapshot {
       unavailable: 0,
       offline: 0,
       unreadable: 0,
+      duplicates: 0,
     },
   };
 }
@@ -577,5 +578,59 @@ describe('LibraryView', () => {
         fillBlanksOnly: true,
       }),
     ]);
+  });
+
+  it('filters duplicate tracks and displays peer copies in the inspector', async () => {
+    const user = userEvent.setup();
+    const base = makeLibrarySnapshot();
+    const snap: WorkspaceSnapshot = {
+      ...base,
+      duplicateGroups: [
+        {
+          id: 'track:house anthem:0',
+          kind: 'same_track',
+          label: 'Artist — House Anthem',
+          reason: 'Matching artist/title and duration (different format or copy)',
+          trackIds: ['t-house', 't-afro'],
+          recommendedKeepId: 't-house',
+        },
+      ],
+      counts: {
+        ...base.counts,
+        duplicates: 2,
+      },
+    };
+
+    render(LibraryView, {
+      snapshot: snap,
+      selectedRootId: '',
+      selectedGenreId: '',
+      directOnly: false,
+      searchQuery: '',
+      isBusy: false,
+      onSelectRoot: vi.fn(),
+      onSelectGenre: vi.fn(),
+      onToggleDirectOnly: vi.fn(),
+      onSearchChange: vi.fn(),
+      onImportDialog: vi.fn(),
+      onImportPath: vi.fn(),
+      onRescan: vi.fn(),
+      onPreviewRemoveRoot: vi.fn().mockResolvedValue(null),
+      onRemoveRoot: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn(),
+      onGoToSwipe: vi.fn(),
+      onGoToReview: vi.fn(),
+      ...defaultConvertProps(),
+    });
+
+    const dupPill = screen.getByRole('button', { name: /Duplicates\s+1 groups \(2\)/i });
+    await user.click(dupPill);
+
+    await user.click(screen.getByText('Deep Cut'));
+    expect(screen.getByText('Duplicate (same track)')).toBeInTheDocument();
+    expect(screen.getByText('Recommended keep')).toBeInTheDocument();
+    expect(
+      screen.getByText('Matching artist/title and duration (different format or copy)'),
+    ).toBeInTheDocument();
   });
 });

@@ -282,6 +282,24 @@ pub struct ReviewGroupView {
     pub conflict_reason: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DuplicateMatchKind {
+    ExactFile,
+    SameTrack,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateGroupView {
+    pub id: String,
+    pub kind: DuplicateMatchKind,
+    pub label: String,
+    pub reason: String,
+    pub track_ids: Vec<String>,
+    pub recommended_keep_id: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceCounts {
@@ -295,6 +313,7 @@ pub struct WorkspaceCounts {
     pub unavailable: usize,
     pub offline: usize,
     pub unreadable: usize,
+    pub duplicates: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -305,6 +324,7 @@ pub struct WorkspaceSnapshot {
     pub genres: Vec<GenreView>,
     pub rules: Vec<GenreRule>,
     pub review_groups: Vec<ReviewGroupView>,
+    pub duplicate_groups: Vec<DuplicateGroupView>,
     pub pinned_genre_ids: Vec<String>,
     pub counts: WorkspaceCounts,
     pub undo_label: Option<String>,
@@ -319,6 +339,7 @@ pub struct ImportSummary {
     pub updated: usize,
     pub duplicates_skipped: usize,
     pub unreadable: usize,
+    pub duplicate_groups: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -329,6 +350,7 @@ pub struct RescanSummary {
     pub marked_offline: usize,
     pub tags_changed: usize,
     pub unreadable: usize,
+    pub duplicate_groups: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]

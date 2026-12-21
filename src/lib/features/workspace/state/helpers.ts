@@ -26,6 +26,7 @@ export function emptySnapshot(): WorkspaceSnapshot {
     genres: [],
     rules: [],
     reviewGroups: [],
+    duplicateGroups: [],
     pinnedGenreIds: [],
     counts: {
       total: 0,
@@ -38,6 +39,7 @@ export function emptySnapshot(): WorkspaceSnapshot {
       unavailable: 0,
       offline: 0,
       unreadable: 0,
+      duplicates: 0,
     },
     undoLabel: null,
     undoCount: 0,
