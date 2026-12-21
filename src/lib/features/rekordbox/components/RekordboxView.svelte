@@ -27,13 +27,58 @@
   let { settings, isBusy, onScan, onApplyPull, onExportXml, onOpenSettings }: Props = $props();
 
   let subTab = $state<'pull' | 'push'>('pull');
+  let pushFilter = $state<'all' | 'relinks' | 'tags' | 'new'>('all');
   let scanReport = $state<RekordboxScanReport | null>(null);
   let lastExport = $state<RekordboxExportReport | null>(null);
-  let blanksOnly = $state(false);
+  let blanksOnly = $state(true);
   let hasAutoScanned = false;
   const selectedIds = new SvelteSet<string>();
 
-  const unlockedDiffTracks = $derived((scanReport?.diffTracks ?? []).filter((t) => !t.id3Locked));
+  const pullableTracks = $derived(
+    (scanReport?.diffTracks ?? [])
+      .map((t) => ({
+        ...t,
+        pullDiffs: t.diffs.filter(
+          (d) => d.rekordboxValue !== null && (!blanksOnly || d.gordiumValue === null),
+        ),
+      }))
+      .filter((t) => t.pullDiffs.length > 0),
+  );
+
+  const unlockedPullTracks = $derived(pullableTracks.filter((t) => !t.id3Locked));
+
+  const outgoingMatchedTracks = $derived(
+    (scanReport?.diffTracks ?? [])
+      .map((t) => ({
+        ...t,
+        pushDiffs: t.diffs.filter((d) => d.gordiumValue !== null),
+      }))
+      .filter((t) => t.convertedFromFormat !== null || t.pushDiffs.length > 0),
+  );
+
+  const outgoingRelinkCount = $derived(
+    outgoingMatchedTracks.filter((t) => t.convertedFromFormat !== null).length,
+  );
+
+  const outgoingTagCount = $derived(
+    outgoingMatchedTracks.filter((t) => t.pushDiffs.length > 0).length,
+  );
+
+  const outgoingNewTracks = $derived(scanReport?.gordiumOnlyTracks ?? []);
+
+  const filteredOutgoingMatched = $derived(
+    pushFilter === 'new'
+      ? []
+      : outgoingMatchedTracks.filter((t) => {
+          if (pushFilter === 'relinks') return t.convertedFromFormat !== null;
+          if (pushFilter === 'tags') return t.pushDiffs.length > 0;
+          return true;
+        }),
+  );
+
+  const filteredOutgoingNew = $derived(
+    pushFilter === 'all' || pushFilter === 'new' ? outgoingNewTracks : [],
+  );
 
   async function runScan() {
     const report = await onScan();
@@ -60,7 +105,7 @@
 
   function selectAllUnlocked() {
     selectedIds.clear();
-    for (const t of unlockedDiffTracks) {
+    for (const t of unlockedPullTracks) {
       selectedIds.add(t.trackId);
     }
   }
@@ -72,15 +117,9 @@
   async function handlePullSelected() {
     if (!scanReport || selectedIds.size === 0) return;
     const entries: RekordboxPullEntry[] = [];
-    for (const track of scanReport.diffTracks) {
+    for (const track of pullableTracks) {
       if (!selectedIds.has(track.trackId) || track.id3Locked) continue;
-      const fields = track.diffs
-        .filter((d) => {
-          if (!d.rekordboxValue) return false;
-          if (blanksOnly && d.gordiumValue) return false;
-          return true;
-        })
-        .map((d) => d.field);
+      const fields = track.pullDiffs.map((d) => d.field);
       if (fields.length > 0) {
         entries.push({ trackId: track.trackId, fields });
       }
@@ -232,7 +271,7 @@
         </button>
       </div>
 
-      {#if subTab === 'pull' && scanReport && scanReport.diffTracks.length > 0}
+      {#if subTab === 'pull' && scanReport}
         <div class="flex flex-wrap items-center gap-2">
           <label
             class="inline-flex cursor-pointer items-center gap-1.5 text-neutral-600 dark:text-neutral-300"
@@ -240,13 +279,15 @@
             <input type="checkbox" bind:checked={blanksOnly} class="accent-amber-600" />
             <span>Fill blanks only</span>
           </label>
-          <button
-            type="button"
-            onclick={selectAllUnlocked}
-            class="rounded-md border border-neutral-300 px-2 py-1 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
-          >
-            Select all
-          </button>
+          {#if unlockedPullTracks.length > 0}
+            <button
+              type="button"
+              onclick={selectAllUnlocked}
+              class="rounded-md border border-neutral-300 px-2 py-1 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+            >
+              Select all
+            </button>
+          {/if}
           {#if selectedIds.size > 0}
             <button
               type="button"
@@ -276,22 +317,24 @@
           <div class="flex h-48 items-center justify-center text-xs text-neutral-500">
             Click <strong>Reload XML</strong> to compare your Rekordbox collection with Gordium.
           </div>
-        {:else if scanReport.diffTracks.length === 0}
+        {:else if pullableTracks.length === 0}
           <div
             class="flex h-48 flex-col items-center justify-center gap-1 text-xs text-neutral-500"
           >
             <p class="font-medium text-neutral-800 dark:text-neutral-200">
-              All matched tracks are in sync
+              {blanksOnly
+                ? 'No blank fields to fill from Rekordbox'
+                : 'No pullable tags from Rekordbox'}
             </p>
             <p>
-              {scanReport.matchedCount} matched tracks checked against {pathBasename(
-                scanReport.xmlPath,
-              )}.
+              {blanksOnly
+                ? 'Uncheck "Fill blanks only" to include fields where Rekordbox differs from Gordium.'
+                : `${scanReport.matchedCount} matched tracks checked against ${pathBasename(scanReport.xmlPath)}.`}
             </p>
           </div>
         {:else}
           <ul class="divide-y divide-neutral-200 text-xs dark:divide-neutral-800">
-            {#each scanReport.diffTracks as track (track.trackId)}
+            {#each pullableTracks as track (track.trackId)}
               <li class="flex items-start gap-3 px-4 py-3">
                 <input
                   type="checkbox"
@@ -329,7 +372,7 @@
                     {/if}
                   </div>
                   <div class="flex flex-wrap gap-1.5">
-                    {#each track.diffs as diff (diff.field)}
+                    {#each track.pullDiffs as diff (diff.field)}
                       <span
                         class="inline-flex max-w-full items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-2xs dark:border-neutral-700 dark:bg-neutral-800/70"
                       >
@@ -341,7 +384,7 @@
                         </span>
                         <span aria-hidden="true">→</span>
                         <span class="truncate font-medium text-emerald-700 dark:text-emerald-300">
-                          {diff.rekordboxValue ?? 'Empty'}
+                          {diff.rekordboxValue}
                         </span>
                       </span>
                     {/each}
@@ -354,65 +397,217 @@
       </div>
     {:else}
       <!-- Push to Rekordbox -->
-      <div class="grid gap-3 md:grid-cols-2">
-        <section
-          class="rounded-xl border border-neutral-200 bg-white p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900"
-        >
-          <h3 class="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
-            Option A — Reload Tag (fastest)
-          </h3>
-          <p class="mt-1.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
-            Because Gordium writes genre, title, artist, album, year, and cover art directly into
-            your audio files, existing Rekordbox tracks only need a tag reload.
-          </p>
-          <ol class="mt-3 list-decimal space-y-1 pl-4 text-neutral-700 dark:text-neutral-300">
-            <li>Open Rekordbox and select your tracks in Collection.</li>
-            <li>Right-click → <strong>Reload Tag</strong>.</li>
-            <li>Your hot cues, memory cues, beatgrids, and playlists stay untouched.</li>
-          </ol>
-        </section>
-
-        <section
-          class="flex flex-col justify-between rounded-xl border border-neutral-200 bg-white p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900"
-        >
-          <div>
+      <div class="flex min-h-0 flex-1 flex-col gap-3">
+        <div class="grid shrink-0 gap-3 md:grid-cols-2">
+          <section
+            class="rounded-xl border border-neutral-200 bg-white p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900"
+          >
             <h3 class="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
-              Option B — Export Rekordbox XML
+              Option A — Reload Tag (fastest)
             </h3>
             <p class="mt-1.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Export a fresh <code>gordium-rekordbox.xml</code> with updated tags and file paths.
-              Format conversions (e.g. <code>WAV → AIFF</code>) are relinked by
-              <code>TrackID</code> so existing <code>&lt;TEMPO&gt;</code> beatgrids,
-              <code>&lt;POSITION_MARK&gt;</code> cues, and <code>&lt;PLAYLISTS&gt;</code> stay intact.
+              Because Gordium writes genre, title, artist, album, year, and cover art directly into
+              your audio files, existing Rekordbox tracks only need a tag reload.
             </p>
             <ol class="mt-3 list-decimal space-y-1 pl-4 text-neutral-700 dark:text-neutral-300">
-              <li>Click <strong>Export Rekordbox XML</strong> below.</li>
-              <li>In Rekordbox, delete the missing old <code>.wav</code> entries.</li>
-              <li>Import your tracks/playlists from the <strong>rekordbox xml</strong> sidebar.</li>
+              <li>Open Rekordbox and select your tracks in Collection.</li>
+              <li>Right-click → <strong>Reload Tag</strong>.</li>
+              <li>Your hot cues, memory cues, beatgrids, and playlists stay untouched.</li>
             </ol>
-            {#if lastExport}
-              <p
-                class="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 font-mono text-2xs break-all text-emerald-800 dark:text-emerald-200"
-              >
-                Exported {lastExport.exportedTracks} tracks ({lastExport.relinkedTracks} relinked,
-                {lastExport.preservedCuesTracks} with preserved cues,
-                {lastExport.preservedPlaylists ? 'playlists preserved' : 'empty playlists'}) → {lastExport.outputPath}
+          </section>
+
+          <section
+            class="flex flex-col justify-between rounded-xl border border-neutral-200 bg-white p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900"
+          >
+            <div>
+              <h3 class="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                Option B — Export Rekordbox XML
+              </h3>
+              <p class="mt-1.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Export <code>gordium-rekordbox.xml</code> with your Gordium tags, relinked
+                <code>WAV → AIFF</code> paths (keeping <code>TrackID</code>, cues &amp; grids),
+                untouched <code>RB-only</code> tracks, and <code>&lt;PLAYLISTS&gt;</code>.
               </p>
+              <ol class="mt-3 list-decimal space-y-1 pl-4 text-neutral-700 dark:text-neutral-300">
+                <li>Click <strong>Export Rekordbox XML</strong> below.</li>
+                <li>In Rekordbox, delete the missing old <code>.wav</code> entries.</li>
+                <li>
+                  Import tracks/playlists from the <strong>rekordbox xml</strong> sidebar.
+                </li>
+              </ol>
+              {#if lastExport}
+                <p
+                  class="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 font-mono text-2xs break-all text-emerald-800 dark:text-emerald-200"
+                >
+                  Exported {lastExport.exportedTracks} tracks ({lastExport.relinkedTracks} relinked,
+                  {lastExport.preservedCuesTracks} with preserved cues,
+                  {lastExport.passthroughTracks} RB-only kept,
+                  {lastExport.preservedPlaylists ? 'playlists preserved' : 'empty playlists'}) → {lastExport.outputPath}
+                </p>
+              {/if}
+            </div>
+
+            <div class="mt-4 flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isBusy}
+                onclick={() => void handleExport()}
+                class="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 font-medium text-white hover:bg-amber-500 disabled:opacity-50"
+              >
+                <ArrowSquareOut size={14} aria-hidden="true" />
+                Export Rekordbox XML
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Outgoing changes preview -->
+        <div
+          class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900"
+        >
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-4 py-2.5 text-xs dark:border-neutral-800"
+          >
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="mr-1 font-medium text-neutral-900 dark:text-neutral-100">
+                Outgoing changes
+              </span>
+              <button
+                type="button"
+                onclick={() => (pushFilter = 'all')}
+                class={`rounded-full px-2.5 py-0.5 text-2xs font-medium tabular-nums ${
+                  pushFilter === 'all'
+                    ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
+                    : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300'
+                }`}
+              >
+                All ({outgoingMatchedTracks.length + outgoingNewTracks.length})
+              </button>
+              <button
+                type="button"
+                onclick={() => (pushFilter = 'relinks')}
+                class={`rounded-full px-2.5 py-0.5 text-2xs font-medium tabular-nums ${
+                  pushFilter === 'relinks'
+                    ? 'bg-sky-600 text-white'
+                    : 'bg-sky-500/15 text-sky-800 hover:bg-sky-500/25 dark:text-sky-200'
+                }`}
+              >
+                Format relinks ({outgoingRelinkCount})
+              </button>
+              <button
+                type="button"
+                onclick={() => (pushFilter = 'tags')}
+                class={`rounded-full px-2.5 py-0.5 text-2xs font-medium tabular-nums ${
+                  pushFilter === 'tags'
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:text-amber-200'
+                }`}
+              >
+                Tag updates ({outgoingTagCount})
+              </button>
+              <button
+                type="button"
+                onclick={() => (pushFilter = 'new')}
+                class={`rounded-full px-2.5 py-0.5 text-2xs font-medium tabular-nums ${
+                  pushFilter === 'new'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-emerald-500/15 text-emerald-800 hover:bg-emerald-500/25 dark:text-emerald-200'
+                }`}
+              >
+                New tracks ({outgoingNewTracks.length})
+              </button>
+            </div>
+            {#if scanReport && scanReport.rekordboxOnlyCount > 0}
+              <span class="text-2xs text-neutral-500 tabular-nums dark:text-neutral-400">
+                + {scanReport.rekordboxOnlyCount} RB-only kept untouched
+              </span>
             {/if}
           </div>
 
-          <div class="mt-4 flex items-center gap-2">
-            <button
-              type="button"
-              disabled={isBusy}
-              onclick={() => void handleExport()}
-              class="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 font-medium text-white hover:bg-amber-500 disabled:opacity-50"
-            >
-              <ArrowSquareOut size={14} aria-hidden="true" />
-              Export Rekordbox XML
-            </button>
+          <div class="min-h-0 flex-1 overflow-y-auto">
+            {#if !scanReport}
+              <div class="flex h-32 items-center justify-center text-xs text-neutral-500">
+                Click <strong>Reload XML</strong> to preview outgoing changes.
+              </div>
+            {:else if filteredOutgoingMatched.length === 0 && filteredOutgoingNew.length === 0}
+              <div class="flex h-32 items-center justify-center text-xs text-neutral-500">
+                No outgoing changes in this view.
+              </div>
+            {:else}
+              <ul class="divide-y divide-neutral-200 text-xs dark:divide-neutral-800">
+                {#each filteredOutgoingMatched as track (track.trackId)}
+                  <li class="space-y-1.5 px-4 py-2.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
+                        {track.filename}
+                      </span>
+                      <span
+                        class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+                      >
+                        {track.format}
+                      </span>
+                      {#if track.convertedFromFormat}
+                        <span
+                          class="rounded bg-sky-500/15 px-1.5 py-0.5 text-2xs font-medium text-sky-800 dark:text-sky-200"
+                        >
+                          {track.convertedFromFormat} → {track.format}
+                        </span>
+                      {/if}
+                    </div>
+                    {#if track.pushDiffs.length > 0}
+                      <div class="flex flex-wrap gap-1.5">
+                        {#each track.pushDiffs as diff (diff.field)}
+                          <span
+                            class="inline-flex max-w-full items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-2xs dark:border-neutral-700 dark:bg-neutral-800/70"
+                          >
+                            <strong class="text-neutral-500 dark:text-neutral-400">
+                              {fieldLabel(diff.field)}:
+                            </strong>
+                            <span
+                              class="truncate text-neutral-600 line-through dark:text-neutral-400"
+                            >
+                              {diff.rekordboxValue ?? 'Empty'}
+                            </span>
+                            <span aria-hidden="true">→</span>
+                            <span
+                              class="truncate font-medium text-emerald-700 dark:text-emerald-300"
+                            >
+                              {diff.gordiumValue}
+                            </span>
+                          </span>
+                        {/each}
+                      </div>
+                    {/if}
+                  </li>
+                {/each}
+                {#each filteredOutgoingNew as track (track.trackId)}
+                  <li class="flex flex-wrap items-center gap-2 px-4 py-2.5">
+                    <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
+                      {track.filename}
+                    </span>
+                    <span
+                      class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+                    >
+                      {track.format}
+                    </span>
+                    <span
+                      class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-2xs font-medium text-emerald-800 dark:text-emerald-200"
+                    >
+                      New
+                    </span>
+                    {#if track.genre}
+                      <span
+                        class="rounded border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-2xs text-neutral-700 dark:border-neutral-700 dark:bg-neutral-800/70 dark:text-neutral-200"
+                      >
+                        Genre: {track.genre}
+                      </span>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
           </div>
-        </section>
+        </div>
       </div>
     {/if}
   {/if}

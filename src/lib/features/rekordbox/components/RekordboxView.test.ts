@@ -30,8 +30,16 @@ describe('RekordboxView', () => {
       matchedCount: 2,
       formatConvertedCount: 1,
       inSyncCount: 0,
-      rekordboxOnlyCount: 0,
-      gordiumOnlyCount: 0,
+      rekordboxOnlyCount: 3,
+      gordiumOnlyCount: 1,
+      gordiumOnlyTracks: [
+        {
+          trackId: 't-new',
+          filename: 'fresh.aiff',
+          format: 'AIFF',
+          genre: 'Hard Groove',
+        },
+      ],
       diffTracks: [
         {
           trackId: 't-1',
@@ -40,7 +48,10 @@ describe('RekordboxView', () => {
           convertedFromFormat: 'WAV',
           id3Locked: false,
           canonicalPath: '/music/track.aiff',
-          diffs: [{ field: 'genre', gordiumValue: 'Techno', rekordboxValue: 'Hard Techno' }],
+          diffs: [
+            { field: 'genre', gordiumValue: 'Techno', rekordboxValue: 'Hard Techno' },
+            { field: 'artist', gordiumValue: 'DJ Gordium', rekordboxValue: null },
+          ],
         },
         {
           trackId: 't-wav',
@@ -61,6 +72,7 @@ describe('RekordboxView', () => {
       exportedTracks: 2,
       preservedCuesTracks: 1,
       relinkedTracks: 1,
+      passthroughTracks: 3,
       preservedPlaylists: true,
     });
 
@@ -73,21 +85,34 @@ describe('RekordboxView', () => {
       onOpenSettings: vi.fn(),
     });
 
-    expect(await screen.findByText('track.aiff')).toBeInTheDocument();
+    // Fill blanks only defaults to on, so only blank fills are shown (no "→ Empty").
+    expect(await screen.findByText('locked.wav')).toBeInTheDocument();
+    expect(screen.queryByText('track.aiff')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Select locked.wav')).toBeDisabled();
+
+    // Unchecking Fill blanks only reveals non-empty overwrite diffs (still hiding "→ Empty").
+    await user.click(screen.getByLabelText('Fill blanks only'));
+    expect(screen.getByText('track.aiff')).toBeInTheDocument();
     expect(screen.getByText('1 format changed')).toBeInTheDocument();
     expect(screen.getByText('WAV → AIFF')).toBeInTheDocument();
-    expect(screen.getByLabelText('Select locked.wav')).toBeDisabled();
+    expect(screen.queryByText('DJ Gordium')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Select all' }));
     await user.click(screen.getByRole('button', { name: 'Write selected to files (1)' }));
     expect(onApplyPull).toHaveBeenCalledWith([{ trackId: 't-1', fields: ['genre'] }]);
 
     await user.click(screen.getByRole('button', { name: 'Push to Rekordbox' }));
+    expect(screen.getByText('Outgoing changes')).toBeInTheDocument();
+    expect(screen.getByText('fresh.aiff')).toBeInTheDocument();
+    expect(screen.getByText('New')).toBeInTheDocument();
+    expect(screen.getByText('+ 3 RB-only kept untouched')).toBeInTheDocument();
+    expect(screen.getByText('DJ Gordium')).toBeInTheDocument();
+
     await user.click(screen.getByRole('button', { name: 'Export Rekordbox XML' }));
     expect(onExportXml).toHaveBeenCalledWith(null);
     expect(
       await screen.findByText(
-        /Exported 2 tracks \(1 relinked, 1 with preserved cues, playlists preserved\)/i,
+        /Exported 2 tracks \(1 relinked, 1 with preserved cues, 3 RB-only kept, playlists preserved\)/i,
       ),
     ).toBeInTheDocument();
   });

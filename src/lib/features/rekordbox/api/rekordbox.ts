@@ -17,6 +17,13 @@ export interface RekordboxTrackDiff {
   diffs: RekordboxFieldDiff[];
 }
 
+export interface RekordboxNewTrack {
+  trackId: string;
+  filename: string;
+  format: string;
+  genre: string | null;
+}
+
 export interface RekordboxScanReport {
   xmlPath: string;
   rekordboxTrackCount: number;
@@ -24,6 +31,7 @@ export interface RekordboxScanReport {
   formatConvertedCount: number;
   inSyncCount: number;
   diffTracks: RekordboxTrackDiff[];
+  gordiumOnlyTracks: RekordboxNewTrack[];
   rekordboxOnlyCount: number;
   gordiumOnlyCount: number;
 }
@@ -44,6 +52,7 @@ export interface RekordboxExportReport {
   exportedTracks: number;
   preservedCuesTracks: number;
   relinkedTracks: number;
+  passthroughTracks: number;
   preservedPlaylists: boolean;
 }
 

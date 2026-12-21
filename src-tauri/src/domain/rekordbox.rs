@@ -50,6 +50,15 @@ pub struct RekordboxTrackDiff {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RekordboxNewTrack {
+    pub track_id: String,
+    pub filename: String,
+    pub format: String,
+    pub genre: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RekordboxScanReport {
     pub xml_path: String,
     pub rekordbox_track_count: usize,
@@ -57,6 +66,7 @@ pub struct RekordboxScanReport {
     pub format_converted_count: usize,
     pub in_sync_count: usize,
     pub diff_tracks: Vec<RekordboxTrackDiff>,
+    pub gordium_only_tracks: Vec<RekordboxNewTrack>,
     pub rekordbox_only_count: usize,
     pub gordium_only_count: usize,
 }
@@ -83,6 +93,7 @@ pub struct RekordboxExportReport {
     pub exported_tracks: usize,
     pub preserved_cues_tracks: usize,
     pub relinked_tracks: usize,
+    pub passthrough_tracks: usize,
     pub preserved_playlists: bool,
 }
 
@@ -323,7 +334,7 @@ fn extract_track_from_start(start: &BytesStart<'_>) -> Option<RekordboxTrack> {
     })
 }
 
-fn serialize_empty_child(e: &BytesStart<'_>) -> String {
+fn serialize_tag(e: &BytesStart<'_>, self_closing: bool) -> String {
     let name_q = e.name();
     let name = String::from_utf8_lossy(name_q.as_ref());
     let mut out = format!("<{name}");
@@ -333,8 +344,113 @@ fn serialize_empty_child(e: &BytesStart<'_>) -> String {
             out.push_str(&format!(" {k}=\"{}\"", escape(v.as_ref())));
         }
     }
-    out.push_str("/>");
+    if self_closing {
+        out.push_str("/>");
+    } else {
+        out.push('>');
+    }
     out
+}
+
+fn serialize_empty_child(e: &BytesStart<'_>) -> String {
+    serialize_tag(e, true)
+}
+
+/// Streams `<COLLECTION>` from `xml_path`, returning:
+/// 1. Raw serialized XML for every `<TRACK>` whose `TrackID` is NOT in `consumed_track_ids`
+///    (both local `RB only` tracks and streaming tracks like SoundCloud/Apple Music).
+/// 2. The highest numeric `TrackID` seen across ALL `<TRACK>` entries in the source XML.
+fn extract_unmatched_source_tracks(
+    xml_path: &Path,
+    consumed_track_ids: &HashSet<String>,
+) -> (Vec<String>, u64) {
+    let Ok(file) = File::open(xml_path) else {
+        return (Vec::new(), 0);
+    };
+    let mut reader = Reader::from_reader(BufReader::new(file));
+    reader.config_mut().trim_text(true);
+
+    let mut buf = Vec::new();
+    let mut in_collection = false;
+    let mut current_xml: Option<String> = None;
+    let mut max_id = 0u64;
+    let mut passthrough = Vec::new();
+
+    let extract_id = |e: &BytesStart<'_>| -> Option<String> {
+        for attr in e.attributes().flatten() {
+            if attr.key.as_ref() == b"TrackID"
+                && let Ok(v) = attr.normalized_value(quick_xml::XmlVersion::Explicit1_0)
+            {
+                let s = v.trim().to_owned();
+                if !s.is_empty() {
+                    return Some(s);
+                }
+            }
+        }
+        None
+    };
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) => {
+                let tag = e.name();
+                if tag.as_ref() == b"COLLECTION" {
+                    in_collection = true;
+                } else if in_collection && tag.as_ref() == b"TRACK" {
+                    let tid = extract_id(&e);
+                    if let Some(id_num) = tid.as_deref().and_then(|s| s.parse::<u64>().ok()) {
+                        max_id = max_id.max(id_num);
+                    }
+                    let is_consumed = tid
+                        .as_deref()
+                        .is_some_and(|id| consumed_track_ids.contains(id));
+                    if !is_consumed {
+                        current_xml = Some(serialize_tag(&e, false));
+                    } else {
+                        current_xml = None;
+                    }
+                } else if let Some(ref mut xml) = current_xml {
+                    xml.push_str(&serialize_tag(&e, false));
+                }
+            }
+            Ok(Event::Empty(e)) => {
+                let tag = e.name();
+                if in_collection && tag.as_ref() == b"TRACK" {
+                    let tid = extract_id(&e);
+                    if let Some(id_num) = tid.as_deref().and_then(|s| s.parse::<u64>().ok()) {
+                        max_id = max_id.max(id_num);
+                    }
+                    let is_consumed = tid
+                        .as_deref()
+                        .is_some_and(|id| consumed_track_ids.contains(id));
+                    if !is_consumed {
+                        passthrough.push(serialize_tag(&e, true));
+                    }
+                } else if let Some(ref mut xml) = current_xml {
+                    xml.push_str(&serialize_tag(&e, true));
+                }
+            }
+            Ok(Event::End(e)) => {
+                let tag = e.name();
+                if tag.as_ref() == b"COLLECTION" {
+                    in_collection = false;
+                } else if tag.as_ref() == b"TRACK" {
+                    if let Some(mut xml) = current_xml.take() {
+                        xml.push_str("</TRACK>");
+                        passthrough.push(xml);
+                    }
+                } else if let Some(ref mut xml) = current_xml {
+                    let name = String::from_utf8_lossy(tag.as_ref());
+                    xml.push_str(&format!("</{name}>"));
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+
+    (passthrough, max_id)
 }
 
 /// Parses `<COLLECTION><TRACK ...>` entries from a Rekordbox XML file,
@@ -444,13 +560,18 @@ pub fn compute_rekordbox_diff(
     let mut matched_count = 0usize;
     let mut format_converted_count = 0usize;
     let mut in_sync_count = 0usize;
-    let mut gordium_only_count = 0usize;
     let mut diff_tracks = Vec::new();
+    let mut gordium_only_tracks = Vec::new();
 
     for gt in gordium_tracks {
         let Some((rt, is_converted)) = match_rekordbox_track(gt, &rb_by_path, &rb_missing_by_stem)
         else {
-            gordium_only_count += 1;
+            gordium_only_tracks.push(RekordboxNewTrack {
+                track_id: gt.id.clone(),
+                filename: gt.filename.clone(),
+                format: gt.format.clone(),
+                genre: effective_gordium_genre_name(gt, &genre_by_id),
+            });
             continue;
         };
         matched_count += 1;
@@ -522,7 +643,9 @@ pub fn compute_rekordbox_diff(
     }
 
     diff_tracks.sort_by_key(|a| a.filename.to_lowercase());
+    gordium_only_tracks.sort_by_key(|a| a.filename.to_lowercase());
 
+    let gordium_only_count = gordium_only_tracks.len();
     let rekordbox_only_count = rb_tracks.len().saturating_sub(matched_count);
 
     RekordboxScanReport {
@@ -532,6 +655,7 @@ pub fn compute_rekordbox_diff(
         format_converted_count,
         in_sync_count,
         diff_tracks,
+        gordium_only_tracks,
         rekordbox_only_count,
         gordium_only_count,
     }
@@ -564,13 +688,27 @@ pub fn export_rekordbox_xml(
         .collect();
     let rb_missing_by_stem = build_missing_stem_index(&source_tracks);
 
-    let max_existing_id = source_tracks
+    let mut consumed_rb_ids = HashSet::new();
+    for track in gordium_tracks {
+        if let Some((rt, _)) = match_rekordbox_track(track, &rb_by_path, &rb_missing_by_stem)
+            && let Some(ref tid) = rt.track_id
+        {
+            consumed_rb_ids.insert(tid.clone());
+        }
+    }
+
+    let (passthrough_xml, max_all_id) = source_xml_path
+        .map(|p| extract_unmatched_source_tracks(p, &consumed_rb_ids))
+        .unwrap_or_default();
+    let max_local_id = source_tracks
         .iter()
         .filter_map(|t| t.track_id.as_deref()?.parse::<u64>().ok())
         .max()
         .unwrap_or(0);
-    let mut next_fresh_id = max_existing_id + 1;
+    let mut next_fresh_id = max_all_id.max(max_local_id) + 1;
     let mut used_track_ids = HashSet::new();
+    let total_entries = gordium_tracks.len() + passthrough_xml.len();
+    let passthrough_tracks = passthrough_xml.len();
 
     let playlists_xml = source_xml_path.and_then(extract_playlists_xml);
     let preserved_playlists = playlists_xml.is_some();
@@ -597,7 +735,7 @@ pub fn export_rekordbox_xml(
                 env!("CARGO_PKG_VERSION")
             )
         })
-        .and_then(|_| writeln!(out, "  <COLLECTION Entries=\"{}\">", gordium_tracks.len()))
+        .and_then(|_| writeln!(out, "  <COLLECTION Entries=\"{total_entries}\">"))
         .map_err(|e| format!("Failed to write Rekordbox XML header: {e}"))?;
 
     let mut preserved_cues_tracks = 0usize;
@@ -672,6 +810,11 @@ pub fn export_rekordbox_xml(
         }
     }
 
+    for raw_track in &passthrough_xml {
+        writeln!(out, "    {raw_track}")
+            .map_err(|e| format!("Failed to write passthrough Rekordbox track: {e}"))?;
+    }
+
     writeln!(out, "  </COLLECTION>").map_err(|e| format!("Failed to close COLLECTION: {e}"))?;
     if let Some(playlists) = playlists_xml {
         writeln!(out, "  {playlists}")
@@ -696,6 +839,7 @@ pub fn export_rekordbox_xml(
         exported_tracks: gordium_tracks.len(),
         preserved_cues_tracks,
         relinked_tracks,
+        passthrough_tracks,
         preserved_playlists,
     })
 }
@@ -847,16 +991,19 @@ mod tests {
         let xml = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <DJ_PLAYLISTS Version="1.0.0">
-  <COLLECTION Entries="1">
+  <COLLECTION Entries="3">
     <TRACK TrackID="987654" Name="Hush Hush" Artist="DBBD" Genre="Hard Techno" AverageBpm="161.00" Tonality="5A" Location="{wav_loc}">
       <TEMPO Inizio="0.050" Bpm="161.00" Metro="4/4" Battito="1"/>
       <POSITION_MARK Name="Cue 1" Type="0" Start="16.000" Num="0"/>
     </TRACK>
+    <TRACK TrackID="111" Name="Untouched Local" Artist="DJ Keep" Genre="House" Location="file://localhost/other/keep.mp3"/>
+    <TRACK TrackID="2000000" Name="Streaming Track" Artist="Cloud Artist" Location="file://localhostsoundcloud:tracks:999"/>
   </COLLECTION>
   <PLAYLISTS>
     <NODE Type="0" Name="ROOT" Count="1">
-      <NODE Name="Peak Set" Type="1" KeyType="0" Entries="1">
+      <NODE Name="Peak Set" Type="1" KeyType="0" Entries="2">
         <TRACK Key="987654"/>
+        <TRACK Key="111"/>
       </NODE>
     </NODE>
   </PLAYLISTS>
@@ -865,7 +1012,7 @@ mod tests {
         fs::write(&xml_path, xml).unwrap();
 
         let parsed = parse_rekordbox_xml(&xml_path).unwrap();
-        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed.len(), 2);
         assert_eq!(parsed[0].track_id.as_deref(), Some("987654"));
         assert_eq!(parsed[0].format.as_deref(), Some("WAV"));
         assert!(!parsed[0].file_exists);
@@ -877,34 +1024,49 @@ mod tests {
             "DBBD",
             "Hard Groove",
         );
+        let gt_new = sample_track(
+            "t-new",
+            &dir.join(format!("fresh-{uid}.aiff")).to_string_lossy(),
+            "Fresh Track",
+            "New DJ",
+            "Techno",
+        );
 
         let report = compute_rekordbox_diff(
             &xml_path.to_string_lossy(),
             &parsed,
-            std::slice::from_ref(&gt),
+            &[gt.clone(), gt_new.clone()],
             &[],
         );
         assert_eq!(report.matched_count, 1);
         assert_eq!(report.format_converted_count, 1);
         assert_eq!(report.diff_tracks.len(), 1);
+        assert_eq!(report.gordium_only_count, 1);
+        assert_eq!(report.gordium_only_tracks.len(), 1);
         assert_eq!(
             report.diff_tracks[0].converted_from_format.as_deref(),
             Some("WAV")
         );
 
-        let exp = export_rekordbox_xml(Some(&xml_path), &export_path, &[gt], &[]).unwrap();
-        assert_eq!(exp.exported_tracks, 1);
+        let exp = export_rekordbox_xml(Some(&xml_path), &export_path, &[gt, gt_new], &[]).unwrap();
+        assert_eq!(exp.exported_tracks, 2);
         assert_eq!(exp.relinked_tracks, 1);
         assert_eq!(exp.preserved_cues_tracks, 1);
+        assert_eq!(exp.passthrough_tracks, 2);
         assert!(exp.preserved_playlists);
 
         let exported_text = fs::read_to_string(&export_path).unwrap();
+        assert!(exported_text.contains("<COLLECTION Entries=\"4\">"));
         assert!(exported_text.contains("TrackID=\"987654\""));
+        assert!(exported_text.contains("TrackID=\"2000001\""));
         assert!(exported_text.contains("Kind=\"AIFF File\""));
         assert!(exported_text.contains(".aiff\""));
+        assert!(exported_text.contains("Name=\"Untouched Local\""));
+        assert!(exported_text.contains("Name=\"Streaming Track\""));
         assert!(exported_text.contains("POSITION_MARK"));
         assert!(exported_text.contains("Name=\"Peak Set\""));
         assert!(exported_text.contains("<TRACK Key=\"987654\"/>"));
+        assert!(exported_text.contains("<TRACK Key=\"111\"/>"));
 
         let _ = fs::remove_file(&xml_path);
         let _ = fs::remove_file(&export_path);
