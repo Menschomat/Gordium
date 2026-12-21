@@ -103,6 +103,9 @@ describe('RekordboxView', () => {
 
     await user.click(screen.getByRole('button', { name: 'Push to Rekordbox' }));
     expect(screen.getByText('Outgoing changes')).toBeInTheDocument();
+    expect(screen.queryByText('Option A — Reload Tag (fastest)')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'How to sync' }));
+    expect(screen.getByText('Option A — Reload Tag (fastest)')).toBeInTheDocument();
     expect(screen.getByText('fresh.aiff')).toBeInTheDocument();
     expect(screen.getByText('New')).toBeInTheDocument();
     expect(screen.getByText('+ 3 RB-only kept untouched')).toBeInTheDocument();

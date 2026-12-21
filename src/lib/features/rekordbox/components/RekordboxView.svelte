@@ -3,6 +3,7 @@
   import ArrowSquareOut from 'phosphor-svelte/lib/ArrowSquareOut';
   import DownloadSimple from 'phosphor-svelte/lib/DownloadSimple';
   import Gear from 'phosphor-svelte/lib/Gear';
+  import Info from 'phosphor-svelte/lib/Info';
   import LockSimple from 'phosphor-svelte/lib/LockSimple';
   import UploadSimple from 'phosphor-svelte/lib/UploadSimple';
   import { SvelteSet } from 'svelte/reactivity';
@@ -33,6 +34,7 @@
   let pullTagFilter = $state<string>('all');
   let pushFilter = $state<'all' | 'relinks' | 'tags' | 'new'>('all');
   let pushTagFilter = $state<string>('all');
+  let showPushGuide = $state(false);
   let scanReport = $state<RekordboxScanReport | null>(null);
   let lastExport = $state<RekordboxExportReport | null>(null);
   let blanksOnly = $state(true);
@@ -376,6 +378,31 @@
             </label>
           {/snippet}
         </BulkActionBar>
+      {:else if subTab === 'push'}
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-expanded={showPushGuide}
+            onclick={() => (showPushGuide = !showPushGuide)}
+            class={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-medium ${
+              showPushGuide
+                ? 'border-neutral-400 bg-neutral-100 text-neutral-900 dark:border-neutral-600 dark:bg-neutral-800 dark:text-neutral-100'
+                : 'border-neutral-300 text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800'
+            }`}
+          >
+            <Info size={13} aria-hidden="true" />
+            How to sync
+          </button>
+          <button
+            type="button"
+            disabled={isBusy}
+            onclick={() => void handleExport()}
+            class="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-500 disabled:opacity-50"
+          >
+            <ArrowSquareOut size={13} aria-hidden="true" />
+            Export Rekordbox XML
+          </button>
+        </div>
       {/if}
     </div>
 
@@ -508,28 +535,28 @@
     {:else}
       <!-- Push to Rekordbox -->
       <div class="flex min-h-0 flex-1 flex-col gap-3">
-        <div class="grid shrink-0 gap-3 md:grid-cols-2">
-          <section
-            class="rounded-xl border border-neutral-200 bg-white p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900"
-          >
-            <h3 class="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
-              Option A — Reload Tag (fastest)
-            </h3>
-            <p class="mt-1.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Because Gordium writes genre, title, artist, album, year, and cover art directly into
-              your audio files, existing Rekordbox tracks only need a tag reload.
-            </p>
-            <ol class="mt-3 list-decimal space-y-1 pl-4 text-neutral-700 dark:text-neutral-300">
-              <li>Open Rekordbox and select your tracks in Collection.</li>
-              <li>Right-click → <strong>Reload Tag</strong>.</li>
-              <li>Your hot cues, memory cues, beatgrids, and playlists stay untouched.</li>
-            </ol>
-          </section>
+        {#if showPushGuide}
+          <div class="grid shrink-0 gap-3 md:grid-cols-2">
+            <section
+              class="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900"
+            >
+              <h3 class="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                Option A — Reload Tag (fastest)
+              </h3>
+              <p class="mt-1.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Because Gordium writes genre, title, artist, album, year, and cover art directly
+                into your audio files, existing Rekordbox tracks only need a tag reload.
+              </p>
+              <ol class="mt-2.5 list-decimal space-y-1 pl-4 text-neutral-700 dark:text-neutral-300">
+                <li>Open Rekordbox and select your tracks in Collection.</li>
+                <li>Right-click → <strong>Reload Tag</strong>.</li>
+                <li>Your hot cues, memory cues, beatgrids, and playlists stay untouched.</li>
+              </ol>
+            </section>
 
-          <section
-            class="flex flex-col justify-between rounded-xl border border-neutral-200 bg-white p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900"
-          >
-            <div>
+            <section
+              class="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900"
+            >
               <h3 class="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
                 Option B — Export Rekordbox XML
               </h3>
@@ -538,38 +565,27 @@
                 <code>WAV → AIFF</code> paths (keeping <code>TrackID</code>, cues &amp; grids),
                 untouched <code>RB-only</code> tracks, and <code>&lt;PLAYLISTS&gt;</code>.
               </p>
-              <ol class="mt-3 list-decimal space-y-1 pl-4 text-neutral-700 dark:text-neutral-300">
-                <li>Click <strong>Export Rekordbox XML</strong> below.</li>
+              <ol class="mt-2.5 list-decimal space-y-1 pl-4 text-neutral-700 dark:text-neutral-300">
+                <li>Click <strong>Export Rekordbox XML</strong> above.</li>
                 <li>In Rekordbox, delete the missing old <code>.wav</code> entries.</li>
                 <li>
                   Import tracks/playlists from the <strong>rekordbox xml</strong> sidebar.
                 </li>
               </ol>
-              {#if lastExport}
-                <p
-                  class="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 font-mono text-2xs break-all text-emerald-800 dark:text-emerald-200"
-                >
-                  Exported {lastExport.exportedTracks} tracks ({lastExport.relinkedTracks} relinked,
-                  {lastExport.preservedCuesTracks} with preserved cues,
-                  {lastExport.passthroughTracks} RB-only kept,
-                  {lastExport.preservedPlaylists ? 'playlists preserved' : 'empty playlists'}) → {lastExport.outputPath}
-                </p>
-              {/if}
-            </div>
+            </section>
+          </div>
+        {/if}
 
-            <div class="mt-4 flex items-center gap-2">
-              <button
-                type="button"
-                disabled={isBusy}
-                onclick={() => void handleExport()}
-                class="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 font-medium text-white hover:bg-amber-500 disabled:opacity-50"
-              >
-                <ArrowSquareOut size={14} aria-hidden="true" />
-                Export Rekordbox XML
-              </button>
-            </div>
-          </section>
-        </div>
+        {#if lastExport}
+          <p
+            class="shrink-0 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 font-mono text-2xs break-all text-emerald-800 dark:text-emerald-200"
+          >
+            Exported {lastExport.exportedTracks} tracks ({lastExport.relinkedTracks} relinked,
+            {lastExport.preservedCuesTracks} with preserved cues,
+            {lastExport.passthroughTracks} RB-only kept,
+            {lastExport.preservedPlaylists ? 'playlists preserved' : 'empty playlists'}) → {lastExport.outputPath}
+          </p>
+        {/if}
 
         <!-- Outgoing changes preview -->
         <div
