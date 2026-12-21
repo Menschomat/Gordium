@@ -72,6 +72,7 @@ pub fn run() {
             commands::metadata::batch_lookup_musicbrainz,
             commands::metadata::cancel_musicbrainz_lookup,
             commands::metadata::batch_apply_musicbrainz,
+            commands::metadata::open_external_url,
             commands::players::get_player_profiles,
             commands::players::evaluate_player_compatibility,
             commands::players::record_playback_report,

@@ -1,6 +1,6 @@
 <script lang="ts">
   import ArrowCounterClockwise from 'phosphor-svelte/lib/ArrowCounterClockwise';
-  import Copy from 'phosphor-svelte/lib/Copy';
+  import ArrowSquareOut from 'phosphor-svelte/lib/ArrowSquareOut';
   import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
   import PushPin from 'phosphor-svelte/lib/PushPin';
   import Trash from 'phosphor-svelte/lib/Trash';
@@ -8,6 +8,7 @@
   import MetadataWorkbenchModal from '$lib/features/library/components/MetadataWorkbenchModal.svelte';
   import {
     formatDuration,
+    openExternalUrl,
     type GenreView,
     type MusicBrainzCandidate,
     type ParsedMetadataSuggestion,
@@ -407,14 +408,19 @@
     );
   }
 
-  async function handleCopySoundCloudSearch() {
+  async function handleOpenSoundCloudSearch() {
     if (!currentTrack) return;
     const url = `https://soundcloud.com/search?q=${encodeURIComponent(buildSearchQuery(currentTrack))}`;
     try {
-      await navigator.clipboard.writeText(url);
-      lastActionFeedback = 'Copied SoundCloud search URL';
+      await openExternalUrl(url);
+      lastActionFeedback = 'Opened SoundCloud search in browser';
     } catch {
-      lastActionFeedback = 'Clipboard unavailable';
+      try {
+        await navigator.clipboard.writeText(url);
+        lastActionFeedback = 'Copied SoundCloud search URL';
+      } catch {
+        lastActionFeedback = 'Unable to open SoundCloud search';
+      }
     }
   }
 
@@ -654,11 +660,11 @@
             <div class="flex shrink-0 items-center gap-1.5" data-no-swipe="true">
               <button
                 type="button"
-                onclick={() => void handleCopySoundCloudSearch()}
-                title="Copy SoundCloud search URL for this track"
+                onclick={() => void handleOpenSoundCloudSearch()}
+                title="Search this track on SoundCloud in browser"
                 class="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
               >
-                <Copy size={13} aria-hidden="true" />
+                <ArrowSquareOut size={13} aria-hidden="true" />
                 SoundCloud
               </button>
               <button

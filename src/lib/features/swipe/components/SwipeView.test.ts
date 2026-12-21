@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WorkspaceSnapshot } from '$lib/features/workspace/api/workspace';
+import { openExternalUrl, type WorkspaceSnapshot } from '$lib/features/workspace/api/workspace';
 import { emptySnapshot } from '$lib/features/workspace/state/helpers';
 import SwipeView from './SwipeView.svelte';
 
@@ -13,6 +13,7 @@ vi.mock('$lib/features/workspace/api/workspace', async () => {
     ...actual,
     getTrackWaveform: vi.fn().mockRejectedValue(new Error('waveform unavailable in jsdom')),
     getAudioStreamUrl: vi.fn().mockRejectedValue(new Error('audio unavailable in jsdom')),
+    openExternalUrl: vi.fn().mockResolvedValue(undefined),
   };
 });
 
@@ -353,14 +354,8 @@ describe('SwipeView', () => {
     ]);
   });
 
-  it('copies SoundCloud search URL and opens MusicBrainz auto-lookup modal', async () => {
+  it('opens SoundCloud search in browser and opens MusicBrainz auto-lookup modal', async () => {
     const user = userEvent.setup();
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText },
-      configurable: true,
-    });
-
     const onAssignTrack = vi.fn().mockResolvedValue(true);
     const onSuggestMetadata = vi.fn().mockResolvedValue({
       title: 'Track A',
@@ -392,10 +387,10 @@ describe('SwipeView', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'SoundCloud' }));
-    expect(writeText).toHaveBeenCalledWith(
+    expect(openExternalUrl).toHaveBeenCalledWith(
       'https://soundcloud.com/search?q=Artist%20A%20Track%20A',
     );
-    expect(await screen.findByText('Copied SoundCloud search URL')).toBeInTheDocument();
+    expect(await screen.findByText('Opened SoundCloud search in browser')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'MusicBrainz' }));
     expect(await screen.findByRole('dialog', { name: 'Metadata Workbench' })).toBeInTheDocument();

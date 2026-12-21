@@ -627,6 +627,10 @@ export function batchApplyMusicBrainz(entries: BatchApplyCandidate[]): Promise<W
   return invoke<WorkspaceSnapshot>('batch_apply_musicbrainz', { entries });
 }
 
+export function openExternalUrl(url: string): Promise<void> {
+  return invoke<void>('open_external_url', { url });
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;

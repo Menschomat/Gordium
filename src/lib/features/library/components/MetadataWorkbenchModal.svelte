@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ArrowSquareOut from 'phosphor-svelte/lib/ArrowSquareOut';
   import Copy from 'phosphor-svelte/lib/Copy';
   import LinkSimple from 'phosphor-svelte/lib/LinkSimple';
   import MagicWand from 'phosphor-svelte/lib/MagicWand';
@@ -10,6 +11,7 @@
   import { onMount } from 'svelte';
   import {
     formatDuration,
+    openExternalUrl,
     type MusicBrainzCandidate,
     type ParsedMetadataSuggestion,
     type ResolvedTrackView,
@@ -159,6 +161,19 @@
     if (provider === 'SoundCloud') return `https://soundcloud.com/search?q=${q}`;
     if (provider === 'Beatport') return `https://www.beatport.com/search?q=${q}`;
     return `https://musicbrainz.org/search?type=recording&query=${q}`;
+  }
+
+  async function openProviderSearch(provider: 'SoundCloud' | 'Beatport' | 'MusicBrainz') {
+    const url = buildProviderSearchUrl(provider);
+    try {
+      await openExternalUrl(url);
+      copiedNote = `Opened ${provider} in browser`;
+      setTimeout(() => {
+        if (copiedNote === `Opened ${provider} in browser`) copiedNote = '';
+      }, 2000);
+    } catch {
+      await copyText(url, `${provider} URL`);
+    }
   }
 
   async function copyText(text: string, label: string) {
@@ -554,29 +569,29 @@
       </button>
       <button
         type="button"
-        onclick={() => void copyText(buildProviderSearchUrl('SoundCloud'), 'SoundCloud URL')}
+        onclick={() => void openProviderSearch('SoundCloud')}
         class="inline-flex items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1.5 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
-        title="Copy SoundCloud search URL"
+        title="Open SoundCloud search in browser"
       >
-        <Copy size={13} aria-hidden="true" />
+        <ArrowSquareOut size={13} aria-hidden="true" />
         SoundCloud
       </button>
       <button
         type="button"
-        onclick={() => void copyText(buildProviderSearchUrl('Beatport'), 'Beatport URL')}
+        onclick={() => void openProviderSearch('Beatport')}
         class="inline-flex items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1.5 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
-        title="Copy Beatport search URL"
+        title="Open Beatport search in browser"
       >
-        <Copy size={13} aria-hidden="true" />
+        <ArrowSquareOut size={13} aria-hidden="true" />
         Beatport
       </button>
       <button
         type="button"
-        onclick={() => void copyText(buildProviderSearchUrl('MusicBrainz'), 'MusicBrainz URL')}
+        onclick={() => void openProviderSearch('MusicBrainz')}
         class="inline-flex items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1.5 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
-        title="Copy MusicBrainz search URL"
+        title="Open MusicBrainz search in browser"
       >
-        <Copy size={13} aria-hidden="true" />
+        <ArrowSquareOut size={13} aria-hidden="true" />
         MusicBrainz
       </button>
     </div>
