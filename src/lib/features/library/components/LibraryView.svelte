@@ -32,6 +32,7 @@
   } from '$lib/features/workspace/state/helpers';
   import BulkActionBar, { type BulkActionItem } from '$lib/ui/BulkActionBar.svelte';
   import Modal from '$lib/ui/Modal.svelte';
+  import AutoGainModal from './AutoGainModal.svelte';
   import BatchMetadataModal from './BatchMetadataModal.svelte';
   import ConvertFormatModal from './ConvertFormatModal.svelte';
   import FolderManagerModal from './FolderManagerModal.svelte';
@@ -91,6 +92,12 @@
     onRunBatchLookup: (trackIds: string[]) => Promise<BatchLookupReport | null>;
     onCancelBatchLookup: () => Promise<void>;
     onApplyBatchMatches: (entries: BatchApplyCandidate[]) => Promise<boolean>;
+    onAnalyzeLoudness?: ((trackIds: string[]) => Promise<void>) | undefined;
+    onApplyReplayGain?: (
+      trackIds: string[],
+      targetLufs: number,
+      preventClipping: boolean,
+    ) => Promise<boolean>;
     activePlayerProfile: PlayerProfile | null;
     artworkBaseUrl?: string;
     compatibilityReports: TrackCompatibilityReport[];
@@ -124,6 +131,7 @@
     | 'bitrate'
     | 'duration'
     | 'size'
+    | 'loudness'
     | 'genre';
 
   let {
@@ -157,6 +165,8 @@
     onRunBatchLookup,
     onCancelBatchLookup,
     onApplyBatchMatches,
+    onAnalyzeLoudness,
+    onApplyReplayGain,
     activePlayerProfile,
     artworkBaseUrl = '',
     compatibilityReports,
@@ -170,6 +180,7 @@
   let convertForPlayer = $state(false);
   let metadataTrackId = $state<string | null>(null);
   let batchMbTrackIds = $state<string[] | null>(null);
+  let autoGainTrackIds = $state<string[] | null>(null);
   let pendingTrashTrack = $state<ResolvedTrackView | null>(null);
   let pendingResolve = $state<{
     title: string;
@@ -271,6 +282,7 @@
   let colSampleRate = $state(false);
   let colBitrate = $state(false);
   let colSize = $state(false);
+  let colLoudness = $state(false);
 
   const genreById = $derived(new Map<string, GenreView>(snapshot.genres.map((g) => [g.id, g])));
   const compatibilityByTrackId = $derived(
@@ -554,6 +566,8 @@
           return ((a.durationSecs ?? -1) - (b.durationSecs ?? -1)) * dir;
         case 'size':
           return (a.fileSize - b.fileSize) * dir;
+        case 'loudness':
+          return ((a.integratedLufs ?? -999) - (b.integratedLufs ?? -999)) * dir;
         case 'genre':
           return resolutionLabel(a).text.localeCompare(resolutionLabel(b).text) * dir;
         case 'title':
@@ -823,6 +837,16 @@
     }
 
     if (hasSelection) {
+      if (onAnalyzeLoudness && onApplyReplayGain) {
+        actions.push({
+          id: 'auto-gain',
+          label: `Auto Gain (${selectedIds.size})`,
+          title: 'Analyze loudness and write non-destructive ReplayGain 2.0 tags',
+          tone: 'neutral',
+          disabled: isBusy,
+          onclick: () => (autoGainTrackIds = [...selectedIds]),
+        });
+      }
       actions.push({
         id: 'match-mb',
         label: `Match ${selectedIds.size} on MusicBrainz`,
@@ -1255,6 +1279,10 @@
                   <input type="checkbox" bind:checked={colSize} class="accent-amber-600" />
                   Size
                 </label>
+                <label class="flex cursor-pointer items-center gap-2 px-1 py-0.5">
+                  <input type="checkbox" bind:checked={colLoudness} class="accent-amber-600" />
+                  Loudness
+                </label>
               </div>
             {/if}
           </div>
@@ -1311,6 +1339,7 @@
           {colSampleRate}
           {colBitrate}
           {colSize}
+          {colLoudness}
           onToggleSort={toggleSort}
           onToggleSelectAll={toggleSelectAll}
           onToggleSelectOne={toggleSelectOne}
@@ -1338,6 +1367,9 @@
             onSelectTrack={(id) => (activeTrackId = id)}
             onResolveDuplicates={onTrashTrack ? requestResolveDuplicates : undefined}
             onEditMetadata={(id) => (metadataTrackId = id)}
+            onAutoGain={onAnalyzeLoudness && onApplyReplayGain
+              ? (id) => (autoGainTrackIds = [id])
+              : undefined}
             onConvertTrack={(id) => {
               convertForPlayer = false;
               convertTrackIds = [id];
@@ -1416,6 +1448,22 @@
     {onCancelBatchLookup}
     {onApplyBatchMatches}
     onClose={() => (batchMbTrackIds = null)}
+  />
+{/if}
+
+{#if autoGainTrackIds !== null && onAnalyzeLoudness && onApplyReplayGain}
+  <AutoGainModal
+    tracks={snapshot.tracks.filter((t) => autoGainTrackIds?.includes(t.id))}
+    targetLufs={snapshot.loudness.targetLufs}
+    {isBusy}
+    onAnalyze={onAnalyzeLoudness}
+    onApply={async (ids, lufs, preventClipping) => {
+      const ok = await onApplyReplayGain(ids, lufs, preventClipping);
+      if (ok) {
+        autoGainTrackIds = null;
+      }
+    }}
+    onClose={() => (autoGainTrackIds = null)}
   />
 {/if}
 

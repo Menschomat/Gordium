@@ -28,6 +28,7 @@
     | 'bitrate'
     | 'duration'
     | 'size'
+    | 'loudness'
     | 'genre';
 
   interface Props {
@@ -47,6 +48,7 @@
     colSampleRate: boolean;
     colBitrate: boolean;
     colSize: boolean;
+    colLoudness?: boolean;
     onToggleSort: (key: SortKey) => void;
     onToggleSelectAll: () => void;
     onToggleSelectOne: (id: string) => void;
@@ -73,6 +75,7 @@
     colSampleRate,
     colBitrate,
     colSize,
+    colLoudness = false,
     onToggleSort,
     onToggleSelectAll,
     onToggleSelectOne,
@@ -198,6 +201,17 @@
               class="hover:text-neutral-900 dark:hover:text-neutral-100"
             >
               Size {sortIndicator('size')}
+            </button>
+          </th>
+        {/if}
+        {#if colLoudness}
+          <th class="px-2.5 py-1.5 text-right" aria-sort={ariaSort('loudness')}>
+            <button
+              type="button"
+              onclick={() => onToggleSort('loudness')}
+              class="hover:text-neutral-900 dark:hover:text-neutral-100"
+            >
+              LUFS {sortIndicator('loudness')}
             </button>
           </th>
         {/if}
@@ -333,6 +347,24 @@
               class="px-2.5 py-0.5 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
             >
               {formatBytes(track.fileSize)}
+            </td>
+          {/if}
+          {#if colLoudness}
+            <td
+              class="px-2.5 py-0.5 text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400"
+              title={track.truePeakDbtp !== null
+                ? `True peak: ${track.truePeakDbtp.toFixed(1)} dBTP${
+                    track.replayGainDb !== null
+                      ? ` · RG: ${track.replayGainDb >= 0 ? '+' : ''}${track.replayGainDb.toFixed(2)} dB`
+                      : ''
+                  }`
+                : 'Not analyzed yet'}
+            >
+              {#if track.integratedLufs !== null}
+                {track.integratedLufs.toFixed(1)}
+              {:else}
+                —
+              {/if}
             </td>
           {/if}
           <td class="px-2.5 py-0.5 text-xs">

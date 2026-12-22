@@ -2,6 +2,26 @@ use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const MAX_PINNED_GENRES: usize = 12;
+pub const DEFAULT_TARGET_LUFS: f64 = -9.0;
+
+fn default_target_lufs() -> f64 {
+    DEFAULT_TARGET_LUFS
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LoudnessSettings {
+    #[serde(default = "default_target_lufs")]
+    pub target_lufs: f64,
+}
+
+impl Default for LoudnessSettings {
+    fn default() -> Self {
+        Self {
+            target_lufs: DEFAULT_TARGET_LUFS,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -104,6 +124,12 @@ pub struct TrackRecord {
     pub channels: Option<u16>,
     #[serde(default)]
     pub has_artwork: bool,
+    #[serde(default)]
+    pub integrated_lufs: Option<f64>,
+    #[serde(default)]
+    pub true_peak_dbtp: Option<f64>,
+    #[serde(default)]
+    pub replay_gain_db: Option<f64>,
     /// Temporary read-only field for migrating legacy inline base64 covers out of JSON state.
     #[serde(default, rename = "artworkDataUrl", skip_serializing)]
     pub legacy_artwork_data_url: Option<String>,
@@ -165,6 +191,8 @@ pub struct LibraryState {
     pub pinned_genre_ids: Vec<String>,
     #[serde(default)]
     pub rekordbox: RekordboxSettings,
+    #[serde(default)]
+    pub loudness: LoudnessSettings,
 }
 
 impl Default for LibraryState {
@@ -177,6 +205,7 @@ impl Default for LibraryState {
             rules: Vec::new(),
             pinned_genre_ids: Vec::new(),
             rekordbox: RekordboxSettings::default(),
+            loudness: LoudnessSettings::default(),
         }
     }
 }
@@ -262,6 +291,9 @@ pub struct ResolvedTrackView {
     pub bitrate_kind: Option<String>,
     pub channels: Option<u16>,
     pub has_artwork: bool,
+    pub integrated_lufs: Option<f64>,
+    pub true_peak_dbtp: Option<f64>,
+    pub replay_gain_db: Option<f64>,
     #[serde(default)]
     pub modified_ms: Option<u64>,
     pub original_genres: Vec<String>,
@@ -347,6 +379,7 @@ pub struct WorkspaceSnapshot {
     pub duplicate_groups: Vec<DuplicateGroupView>,
     pub pinned_genre_ids: Vec<String>,
     pub rekordbox: RekordboxSettings,
+    pub loudness: LoudnessSettings,
     pub counts: WorkspaceCounts,
     pub undo_label: Option<String>,
     pub undo_count: usize,

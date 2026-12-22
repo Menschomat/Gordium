@@ -134,6 +134,9 @@ export interface ResolvedTrackView {
   bitrateKind: string | null;
   channels: number | null;
   hasArtwork: boolean;
+  integratedLufs: number | null;
+  truePeakDbtp: number | null;
+  replayGainDb: number | null;
   modifiedMs?: number | null;
   originalGenres: string[];
   previousOriginalGenres: string[] | null;
@@ -217,6 +220,24 @@ export interface RekordboxSettings {
   exportXmlPath: string | null;
 }
 
+export interface LoudnessSettings {
+  targetLufs: number;
+}
+
+export interface LoudnessAnalysisReport {
+  analyzedCount: number;
+  skippedCount: number;
+  failed: string[];
+  wasCanceled: boolean;
+}
+
+export interface ReplayGainApplyReport {
+  updatedCount: number;
+  skippedLockedCount: number;
+  skippedUnanalyzedCount: number;
+  failed: string[];
+}
+
 export interface WorkspaceSnapshot {
   roots: ImportRoot[];
   tracks: ResolvedTrackView[];
@@ -226,6 +247,7 @@ export interface WorkspaceSnapshot {
   duplicateGroups: DuplicateGroupView[];
   pinnedGenreIds: string[];
   rekordbox: RekordboxSettings;
+  loudness: LoudnessSettings;
   counts: WorkspaceCounts;
   undoLabel: string | null;
   undoCount: number;
@@ -688,6 +710,34 @@ export function openExternalUrl(url: string): Promise<void> {
 
 export function syncTrackFromSoundCloud(trackId: string, url: string): Promise<WorkspaceSnapshot> {
   return invoke<WorkspaceSnapshot>('sync_track_from_soundcloud', { trackId, url });
+}
+
+export function updateLoudnessSettings(settings: LoudnessSettings): Promise<WorkspaceSnapshot> {
+  return invoke<WorkspaceSnapshot>('update_loudness_settings', { settings });
+}
+
+export function analyzeTrackLoudness(
+  trackIds: string[],
+): Promise<[LoudnessAnalysisReport, WorkspaceSnapshot]> {
+  return invoke<[LoudnessAnalysisReport, WorkspaceSnapshot]>('analyze_track_loudness', {
+    trackIds,
+  });
+}
+
+export function cancelLoudnessAnalysis(): Promise<void> {
+  return invoke<void>('cancel_loudness_analysis');
+}
+
+export function applyReplaygainTags(
+  trackIds: string[],
+  targetLufs: number,
+  preventClipping: boolean,
+): Promise<[ReplayGainApplyReport, WorkspaceSnapshot]> {
+  return invoke<[ReplayGainApplyReport, WorkspaceSnapshot]>('apply_replaygain_tags', {
+    trackIds,
+    targetLufs,
+    preventClipping,
+  });
 }
 
 export function formatBytes(bytes: number): string {

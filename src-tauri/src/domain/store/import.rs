@@ -155,6 +155,13 @@ impl LibraryStore {
                     track.bitrate_kbps = file.info.bitrate_kbps;
                     track.bitrate_kind = file.info.bitrate_kind;
                     track.channels = file.info.channels;
+                    if track.file_size != file.info.file_size
+                        || track.modified_ms != file.info.modified_ms
+                    {
+                        track.integrated_lufs = None;
+                        track.true_peak_dbtp = None;
+                    }
+                    track.replay_gain_db = file.info.replay_gain_db;
                     track.has_artwork = file.info.has_artwork;
                     track.availability = file.info.availability;
                     track.file_size = file.info.file_size;
@@ -192,6 +199,9 @@ impl LibraryStore {
                     bitrate_kind: file.info.bitrate_kind,
                     channels: file.info.channels,
                     has_artwork: file.info.has_artwork,
+                    integrated_lufs: None,
+                    true_peak_dbtp: None,
+                    replay_gain_db: file.info.replay_gain_db,
                     legacy_artwork_data_url: None,
                     original_genres: file.info.original_genres,
                     previous_original_genres: None,
@@ -479,6 +489,11 @@ impl LibraryStore {
                     track.bitrate_kbps = info.bitrate_kbps;
                     track.bitrate_kind = info.bitrate_kind;
                     track.channels = info.channels;
+                    if track.file_size != info.file_size || track.modified_ms != info.modified_ms {
+                        track.integrated_lufs = None;
+                        track.true_peak_dbtp = None;
+                    }
+                    track.replay_gain_db = info.replay_gain_db;
                     track.has_artwork = info.has_artwork;
                     track.availability = info.availability;
                     track.file_size = info.file_size;
@@ -525,6 +540,9 @@ impl LibraryStore {
                 bitrate_kind: info.bitrate_kind,
                 channels: info.channels,
                 has_artwork: info.has_artwork,
+                integrated_lufs: None,
+                true_peak_dbtp: None,
+                replay_gain_db: info.replay_gain_db,
                 legacy_artwork_data_url: None,
                 original_genres: info.original_genres,
                 previous_original_genres: None,

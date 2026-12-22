@@ -6,13 +6,14 @@ use std::time::Duration;
 use rusqlite::{Connection, Transaction, params};
 
 use super::super::model::{
-    GenreNode, GenreRule, ImportRoot, LibraryState, PlaybackReport, PlaybackReportStatus,
-    RekordboxSettings, RuleKind, SCHEMA_VERSION, SourceLink, SourceLinkKind, TrackAvailability,
-    TrackRecord,
+    GenreNode, GenreRule, ImportRoot, LibraryState, LoudnessSettings, PlaybackReport,
+    PlaybackReportStatus, RekordboxSettings, RuleKind, SCHEMA_VERSION, SourceLink, SourceLinkKind,
+    TrackAvailability, TrackRecord,
 };
 
-const DB_SCHEMA_VERSION: u32 = 1;
+const DB_SCHEMA_VERSION: u32 = 2;
 const PARAM_REKORDBOX: &str = "rekordbox";
+const PARAM_LOUDNESS: &str = "loudness";
 
 pub struct SqliteDb {
     conn: Connection,
@@ -101,7 +102,8 @@ fn upsert_track(tx: &Transaction<'_>, track: &TrackRecord) -> Result<(), String>
             id, canonical_path, root_id, filename, folder_path, title, artist, mix,
             release_album, label, year, bpm, musical_key, duration_secs, format,
             detected_container, extension_mismatch, codec, sample_rate_hz, bit_depth,
-            bitrate_kbps, bitrate_kind, channels, has_artwork, original_genres_json,
+            bitrate_kbps, bitrate_kind, channels, has_artwork, integrated_lufs,
+            true_peak_dbtp, replay_gain_db, original_genres_json,
             previous_original_genres_json, source_tags_changed, approved_genre_id,
             swipe_deferred, availability_status, availability_reason, file_size, modified_ms
         ) VALUES (
@@ -110,7 +112,7 @@ fn upsert_track(tx: &Transaction<'_>, track: &TrackRecord) -> Result<(), String>
             ?16, ?17, ?18, ?19, ?20,
             ?21, ?22, ?23, ?24, ?25,
             ?26, ?27, ?28,
-            ?29, ?30, ?31, ?32, ?33
+            ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36
         )
         ON CONFLICT(id) DO UPDATE SET
             canonical_path = excluded.canonical_path,
@@ -136,6 +138,9 @@ fn upsert_track(tx: &Transaction<'_>, track: &TrackRecord) -> Result<(), String>
             bitrate_kind = excluded.bitrate_kind,
             channels = excluded.channels,
             has_artwork = excluded.has_artwork,
+            integrated_lufs = excluded.integrated_lufs,
+            true_peak_dbtp = excluded.true_peak_dbtp,
+            replay_gain_db = excluded.replay_gain_db,
             original_genres_json = excluded.original_genres_json,
             previous_original_genres_json = excluded.previous_original_genres_json,
             source_tags_changed = excluded.source_tags_changed,
@@ -170,6 +175,9 @@ fn upsert_track(tx: &Transaction<'_>, track: &TrackRecord) -> Result<(), String>
             track.bitrate_kind,
             track.channels.map(u32::from),
             i32::from(track.has_artwork),
+            track.integrated_lufs,
+            track.true_peak_dbtp,
+            track.replay_gain_db,
             original_genres_json,
             previous_original_genres_json,
             i32::from(track.source_tags_changed),
@@ -310,6 +318,18 @@ fn write_rekordbox_param(tx: &Transaction<'_>, rb: &RekordboxSettings) -> Result
     Ok(())
 }
 
+fn write_loudness_param(tx: &Transaction<'_>, loudness: &LoudnessSettings) -> Result<(), String> {
+    let json = serde_json::to_string(loudness)
+        .map_err(|e| format!("Failed to serialize loudness parameter: {e}"))?;
+    tx.execute(
+        "INSERT INTO parameters (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![PARAM_LOUDNESS, json],
+    )
+    .map_err(|e| format!("Failed to save loudness parameter: {e}"))?;
+    Ok(())
+}
+
 impl SqliteDb {
     pub fn open(db_path: &Path) -> Result<Self, String> {
         if let Some(parent) = db_path.parent() {
@@ -431,10 +451,27 @@ impl SqliteDb {
                 );",
             )
             .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
-            tx.execute_batch(&format!("PRAGMA user_version = {DB_SCHEMA_VERSION};"))
-                .map_err(|e| format!("Failed to update SQLite user_version: {e}"))?;
+            tx.execute_batch("PRAGMA user_version = 1;")
+                .map_err(|e| format!("Failed to update SQLite user_version to 1: {e}"))?;
             tx.commit()
-                .map_err(|e| format!("Failed to commit SQLite schema: {e}"))?;
+                .map_err(|e| format!("Failed to commit SQLite schema v1: {e}"))?;
+        }
+
+        if current_version < 2 {
+            let tx = self
+                .conn
+                .transaction()
+                .map_err(|e| format!("Failed to begin schema v2 migration transaction: {e}"))?;
+            tx.execute_batch(
+                "ALTER TABLE tracks ADD COLUMN integrated_lufs REAL;
+                 ALTER TABLE tracks ADD COLUMN true_peak_dbtp REAL;
+                 ALTER TABLE tracks ADD COLUMN replay_gain_db REAL;",
+            )
+            .map_err(|e| format!("Failed to migrate tracks schema to v2: {e}"))?;
+            tx.execute_batch(&format!("PRAGMA user_version = {DB_SCHEMA_VERSION};"))
+                .map_err(|e| format!("Failed to update SQLite user_version to 2: {e}"))?;
+            tx.commit()
+                .map_err(|e| format!("Failed to commit SQLite schema v2: {e}"))?;
         }
 
         Ok(())
@@ -597,7 +634,8 @@ impl SqliteDb {
                         id, canonical_path, root_id, filename, folder_path, title, artist, mix,
                         release_album, label, year, bpm, musical_key, duration_secs, format,
                         detected_container, extension_mismatch, codec, sample_rate_hz, bit_depth,
-                        bitrate_kbps, bitrate_kind, channels, has_artwork, original_genres_json,
+                        bitrate_kbps, bitrate_kind, channels, has_artwork, integrated_lufs,
+                        true_peak_dbtp, replay_gain_db, original_genres_json,
                         previous_original_genres_json, source_tags_changed, approved_genre_id,
                         swipe_deferred, availability_status, availability_reason, file_size, modified_ms
                      FROM tracks ORDER BY rowid",
@@ -606,10 +644,10 @@ impl SqliteDb {
             let rows = stmt
                 .query_map([], |row| {
                     let id: String = row.get(0)?;
-                    let orig_json: String = row.get(24)?;
-                    let prev_json: Option<String> = row.get(25)?;
-                    let av_status: String = row.get(29)?;
-                    let av_reason: Option<String> = row.get(30)?;
+                    let orig_json: String = row.get(27)?;
+                    let prev_json: Option<String> = row.get(28)?;
+                    let av_status: String = row.get(32)?;
+                    let av_reason: Option<String> = row.get(33)?;
                     let original_genres: Vec<String> =
                         serde_json::from_str(&orig_json).unwrap_or_default();
                     let previous_original_genres: Option<Vec<String>> =
@@ -641,15 +679,18 @@ impl SqliteDb {
                         bitrate_kind: row.get(21)?,
                         channels: row.get::<_, Option<u32>>(22)?.map(|v| v as u16),
                         has_artwork: row.get::<_, i32>(23)? != 0,
+                        integrated_lufs: row.get(24)?,
+                        true_peak_dbtp: row.get(25)?,
+                        replay_gain_db: row.get(26)?,
                         legacy_artwork_data_url: None,
                         original_genres,
                         previous_original_genres,
-                        source_tags_changed: row.get::<_, i32>(26)? != 0,
-                        approved_genre_id: row.get(27)?,
-                        swipe_deferred: row.get::<_, i32>(28)? != 0,
+                        source_tags_changed: row.get::<_, i32>(29)? != 0,
+                        approved_genre_id: row.get(30)?,
+                        swipe_deferred: row.get::<_, i32>(31)? != 0,
                         availability: availability_from_cols(&av_status, av_reason),
-                        file_size: row.get::<_, i64>(31)?.max(0) as u64,
-                        modified_ms: row.get::<_, Option<i64>>(32)?.map(|v| v.max(0) as u64),
+                        file_size: row.get::<_, i64>(34)?.max(0) as u64,
+                        modified_ms: row.get::<_, Option<i64>>(35)?.map(|v| v.max(0) as u64),
                     })
                 })
                 .map_err(|e| format!("Failed to read tracks: {e}"))?;
@@ -672,6 +713,17 @@ impl SqliteDb {
             .and_then(|json| serde_json::from_str(&json).ok())
             .unwrap_or_default();
 
+        let loudness: LoudnessSettings = self
+            .conn
+            .query_row(
+                "SELECT value FROM parameters WHERE key = ?1",
+                params![PARAM_LOUDNESS],
+                |row| row.get::<_, String>(0),
+            )
+            .ok()
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default();
+
         Ok(LibraryState {
             schema_version: SCHEMA_VERSION,
             roots,
@@ -680,6 +732,7 @@ impl SqliteDb {
             rules,
             pinned_genre_ids,
             rekordbox,
+            loudness,
         })
     }
 
@@ -715,6 +768,7 @@ impl SqliteDb {
             upsert_track(&tx, track)?;
         }
         write_rekordbox_param(&tx, &state.rekordbox)?;
+        write_loudness_param(&tx, &state.loudness)?;
 
         let track_count: usize = tx
             .query_row("SELECT COUNT(*) FROM tracks", [], |row| {
@@ -814,6 +868,9 @@ impl SqliteDb {
         if before.rekordbox != after.rekordbox {
             write_rekordbox_param(&tx, &after.rekordbox)?;
         }
+        if before.loudness != after.loudness {
+            write_loudness_param(&tx, &after.loudness)?;
+        }
 
         // Tracks: delete removed first to avoid UNIQUE(canonical_path) collisions on in-place replacements.
         let before_tracks: HashMap<&str, &TrackRecord> =
@@ -876,6 +933,7 @@ mod tests {
                 xml_path: Some("/docs/rekordbox.xml".to_owned()),
                 export_xml_path: None,
             },
+            loudness: LoudnessSettings { target_lufs: -14.0 },
             tracks: vec![TrackRecord {
                 id: "t-1".to_owned(),
                 canonical_path: "/music/test.aiff".to_owned(),
@@ -917,6 +975,9 @@ mod tests {
                 bitrate_kind: Some("pcm_calculated".to_owned()),
                 channels: Some(2),
                 has_artwork: true,
+                integrated_lufs: Some(-8.5),
+                true_peak_dbtp: Some(-0.2),
+                replay_gain_db: Some(-0.5),
                 legacy_artwork_data_url: None,
                 original_genres: vec!["Techno".to_owned()],
                 previous_original_genres: Some(vec!["Dance".to_owned()]),
@@ -948,12 +1009,14 @@ mod tests {
         assert_eq!(loaded.rules, before.rules);
         assert_eq!(loaded.pinned_genre_ids, before.pinned_genre_ids);
         assert_eq!(loaded.rekordbox, before.rekordbox);
+        assert_eq!(loaded.loudness, before.loudness);
         assert_eq!(loaded.tracks, before.tracks);
 
         // Apply incremental single-track update, parameter change, and track insert.
         let mut after = before.clone();
         after.tracks[0].title = Some("Updated Title".to_owned());
         after.rekordbox.export_xml_path = Some("/docs/out.xml".to_owned());
+        after.loudness.target_lufs = -9.0;
         after.pinned_genre_ids = vec!["g-1".to_owned()];
         let mut t2 = before.tracks[0].clone();
         t2.id = "t-2".to_owned();
@@ -970,6 +1033,7 @@ mod tests {
             reloaded.rekordbox.export_xml_path.as_deref(),
             Some("/docs/out.xml")
         );
+        assert_eq!(reloaded.loudness.target_lufs, -9.0);
         assert_eq!(reloaded.pinned_genre_ids, vec!["g-1".to_owned()]);
 
         let _ = fs::remove_file(&db_path);

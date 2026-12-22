@@ -28,10 +28,13 @@ pub fn run() {
             let convert_cancel =
                 commands::convert::ConvertCancelFlag(Arc::new(AtomicBool::new(false)));
             let mb_cancel = commands::metadata::MbCancelFlag(Arc::new(AtomicBool::new(false)));
+            let loudness_cancel =
+                commands::loudness::LoudnessCancelFlag(Arc::new(AtomicBool::new(false)));
             app.manage(store);
             app.manage(stream_server);
             app.manage(convert_cancel);
             app.manage(mb_cancel);
+            app.manage(loudness_cancel);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -82,6 +85,10 @@ pub fn run() {
             commands::rekordbox::scan_rekordbox_diff,
             commands::rekordbox::apply_rekordbox_pull,
             commands::rekordbox::export_rekordbox_xml,
+            commands::loudness::update_loudness_settings,
+            commands::loudness::analyze_track_loudness,
+            commands::loudness::cancel_loudness_analysis,
+            commands::loudness::apply_replaygain_tags,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

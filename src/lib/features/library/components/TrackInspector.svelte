@@ -33,6 +33,7 @@
     onSelectTrack?: ((trackId: string) => void) | undefined;
     onResolveDuplicates?: ((keepId: string, trashIds: string[]) => void) | undefined;
     onEditMetadata: (trackId: string) => void;
+    onAutoGain?: ((trackId: string) => void) | undefined;
     onConvertTrack: (trackId: string) => void;
     onMakeCompatible?: ((trackId: string) => void) | undefined;
     onRetryTrack: (trackId: string) => void;
@@ -59,6 +60,7 @@
     onSelectTrack,
     onResolveDuplicates,
     onEditMetadata,
+    onAutoGain,
     onConvertTrack,
     onMakeCompatible,
     onRetryTrack,
@@ -482,7 +484,34 @@
           </dd>
           <dt class="text-neutral-500 dark:text-neutral-400">File size</dt>
           <dd class="text-neutral-900 dark:text-neutral-100">{formatBytes(track.fileSize)}</dd>
+          {#if track.integratedLufs !== null}
+            <dt class="text-neutral-500 dark:text-neutral-400">Loudness</dt>
+            <dd class="text-neutral-900 dark:text-neutral-100">
+              {track.integratedLufs.toFixed(1)} LUFS
+              {#if track.truePeakDbtp !== null}
+                <span class="text-neutral-500 dark:text-neutral-400">
+                  ({track.truePeakDbtp.toFixed(1)} dBTP)
+                </span>
+              {/if}
+            </dd>
+          {/if}
+          {#if track.replayGainDb !== null}
+            <dt class="text-neutral-500 dark:text-neutral-400">ReplayGain</dt>
+            <dd class="text-emerald-700 dark:text-emerald-300">
+              {track.replayGainDb >= 0 ? '+' : ''}{track.replayGainDb.toFixed(2)} dB
+            </dd>
+          {/if}
         </dl>
+        {#if onAutoGain && track.availability.status === 'available'}
+          <button
+            type="button"
+            disabled={isBusy}
+            onclick={() => onAutoGain(track.id)}
+            class="mt-1 rounded-md border border-neutral-300 px-2.5 py-1 text-2xs font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+          >
+            {track.integratedLufs !== null ? 'Auto Gain (ReplayGain)…' : 'Analyze loudness…'}
+          </button>
+        {/if}
       </div>
 
       <!-- Metadata & Source links -->

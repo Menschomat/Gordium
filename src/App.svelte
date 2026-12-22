@@ -3,12 +3,15 @@
   import ArrowCounterClockwise from 'phosphor-svelte/lib/ArrowCounterClockwise';
   import Gear from 'phosphor-svelte/lib/Gear';
   import {
+    analyzeTrackLoudness,
+    applyReplaygainTags,
     applyResolution,
     addTrackSourceLink,
     assignTrackGenre,
     batchApplyMusicBrainz,
     batchLookupMusicBrainz,
     cancelConversion,
+    cancelLoudnessAnalysis,
     cancelMusicBrainzLookup,
     convertTracksInPlace,
     createGenre,
@@ -42,6 +45,7 @@
     syncTrackFromSoundCloud,
     trashTrack,
     undoLastAction,
+    updateLoudnessSettings,
     updateRule,
     updateTrackMetadata,
     type BatchApplyCandidate,
@@ -50,6 +54,7 @@
     type ConversionReport,
     type ConversionTargetFormat,
     type ImpactPreview,
+    type LoudnessSettings,
     type MusicBrainzCandidate,
     type ParsedMetadataSuggestion,
     type PlaybackReportStatus,
@@ -177,6 +182,8 @@
       void cancelConversion();
     } else if (taskId === 'musicbrainz-batch') {
       void cancelMusicBrainzLookup();
+    } else if (taskId === 'loudness-analyze') {
+      void cancelLoudnessAnalysis();
     }
   }
 
@@ -577,6 +584,50 @@
     return true;
   }
 
+  async function handleUpdateLoudnessSettings(settings: LoudnessSettings) {
+    const next = await runAction(() => updateLoudnessSettings(settings));
+    if (next) {
+      snapshot = next;
+      showStatus(`Target loudness set to ${settings.targetLufs.toFixed(1)} LUFS.`);
+    }
+  }
+
+  async function handleAnalyzeLoudness(trackIds: string[]) {
+    const res = await runAction(() => analyzeTrackLoudness(trackIds));
+    if (!res) return;
+    const [report, next] = res;
+    snapshot = next;
+    const parts = [`Analyzed ${report.analyzedCount} track(s)`];
+    if (report.skippedCount > 0) parts.push(`${report.skippedCount} skipped`);
+    if (report.failed.length > 0) parts.push(`${report.failed.length} failed`);
+    if (report.wasCanceled) parts.push('canceled');
+    showStatus(`${parts.join(', ')}.`);
+    if (report.failed.length > 0) {
+      showError(report.failed.slice(0, 3).join('\n'));
+    }
+  }
+
+  async function handleApplyReplayGain(
+    trackIds: string[],
+    targetLufs: number,
+    preventClipping: boolean,
+  ): Promise<boolean> {
+    const res = await runAction(() => applyReplaygainTags(trackIds, targetLufs, preventClipping));
+    if (!res) return false;
+    const [report, next] = res;
+    snapshot = next;
+    const parts = [`Wrote ReplayGain tags to ${report.updatedCount} track(s)`];
+    if (report.skippedLockedCount > 0) {
+      parts.push(`${report.skippedLockedCount} locked WAV skipped`);
+    }
+    if (report.failed.length > 0) parts.push(`${report.failed.length} failed`);
+    showStatus(`${parts.join(', ')}.`);
+    if (report.failed.length > 0) {
+      showError(report.failed.slice(0, 3).join('\n'));
+    }
+    return report.failed.length === 0;
+  }
+
   function handleSelectPlayer(playerId: string) {
     selectedPlayerId = playerId;
     if (typeof localStorage !== 'undefined') {
@@ -789,6 +840,8 @@
         onRunBatchLookup={handleRunBatchLookup}
         onCancelBatchLookup={handleCancelBatchLookup}
         onApplyBatchMatches={handleApplyBatchMatches}
+        onAnalyzeLoudness={handleAnalyzeLoudness}
+        onApplyReplayGain={handleApplyReplayGain}
         activePlayerProfile={playerProfiles.find((p) => p.id === selectedPlayerId) ?? null}
         {artworkBaseUrl}
         {compatibilityReports}
@@ -853,9 +906,11 @@
     {playerProfiles}
     {selectedPlayerId}
     rekordboxSettings={snapshot.rekordbox}
+    loudnessSettings={snapshot.loudness}
     {isBusy}
     onSelectPlayer={(pid) => void handleSelectPlayer(pid)}
     onUpdateRekordbox={handleUpdateRekordboxSettings}
+    onUpdateLoudness={handleUpdateLoudnessSettings}
     onClose={() => (showSettings = false)}
   />
 {/if}

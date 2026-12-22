@@ -29,6 +29,7 @@ export function emptySnapshot(): WorkspaceSnapshot {
     duplicateGroups: [],
     pinnedGenreIds: [],
     rekordbox: { enabled: false, xmlPath: null, exportXmlPath: null },
+    loudness: { targetLufs: -9.0 },
     counts: {
       total: 0,
       assigned: 0,

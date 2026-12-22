@@ -199,6 +199,56 @@ pub fn write_dj_tags_to_file(
     Ok(())
 }
 
+/// Writes non-destructive ReplayGain 2.0 track gain (`REPLAYGAIN_TRACK_GAIN`) and peak
+/// (`REPLAYGAIN_TRACK_PEAK`) tags in place on standard tag-capable audio files.
+pub fn write_replaygain_tags_to_file(
+    path: &Path,
+    gain_db: f64,
+    peak_linear: f64,
+) -> Result<(), String> {
+    let tag_type = standard_tag_type_for_path(path)?;
+    let mut tagged = Probe::open(path)
+        .map_err(|e| format!("Failed to open audio file for ReplayGain tagging: {e}"))?
+        .options(relaxed_tag_parse_options(false))
+        .read()
+        .map_err(|e| format!("Failed to read audio tags: {e}"))?;
+
+    if tagged.tag(tag_type).is_none() {
+        tagged.insert_tag(Tag::new(tag_type));
+    }
+    let tag = tagged
+        .tag_mut(tag_type)
+        .ok_or_else(|| "Unable to access standard tag container.".to_owned())?;
+
+    tag.insert_text(ItemKey::ReplayGainTrackGain, format!("{gain_db:+.2} dB"));
+    tag.insert_text(ItemKey::ReplayGainTrackPeak, format!("{peak_linear:.6}"));
+
+    tag.save_to_path(path, relaxed_tag_write_options())
+        .map_err(|e| format!("Failed to write ReplayGain tags to file: {e}"))?;
+    Ok(())
+}
+
+fn parse_replaygain_db(raw: &str) -> Option<f64> {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let num_part = lower.strip_suffix("db").unwrap_or(&lower).trim();
+    num_part
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && (-40.0..=40.0).contains(v))
+}
+
+fn read_replaygain_db(tagged: &lofty::file::TaggedFile) -> Option<f64> {
+    for tag in tagged.tags() {
+        if let Some(raw) = tag.get_string(ItemKey::ReplayGainTrackGain)
+            && let Some(val) = parse_replaygain_db(raw)
+        {
+            return Some(val);
+        }
+    }
+    None
+}
+
 /// Replaces the front cover artwork on a standard tag-capable audio file in place.
 pub fn write_artwork_to_file(path: &Path, image_bytes: &[u8], mime: &str) -> Result<(), String> {
     use lofty::picture::{MimeType, Picture, PictureType};
@@ -267,6 +317,7 @@ pub struct ProbedTrackInfo {
     pub channels: Option<u16>,
     pub original_genres: Vec<String>,
     pub has_artwork: bool,
+    pub replay_gain_db: Option<f64>,
     pub availability: TrackAvailability,
     pub file_size: u64,
     pub modified_ms: Option<u64>,
@@ -582,6 +633,7 @@ pub fn read_track_metadata(path: &Path) -> ProbedTrackInfo {
     let mut duration_secs = None;
     let mut original_genres = Vec::new();
     let mut has_artwork = false;
+    let mut replay_gain_db = None;
     let mut tag_sample_rate_hz = None;
     let mut tag_bit_depth = None;
     let mut tag_bitrate_kbps = None;
@@ -596,6 +648,7 @@ pub fn read_track_metadata(path: &Path) -> ProbedTrackInfo {
             }
             original_genres = collect_embedded_genres(&tagged);
             has_artwork = has_embedded_artwork(&tagged);
+            replay_gain_db = read_replaygain_db(&tagged);
             let props = tagged.properties();
             let dur = props.duration();
             if !dur.is_zero() {
@@ -696,6 +749,7 @@ pub fn read_track_metadata(path: &Path) -> ProbedTrackInfo {
         channels,
         original_genres,
         has_artwork,
+        replay_gain_db,
         availability,
         file_size,
         modified_ms,
@@ -1044,5 +1098,29 @@ mod tests {
         let info = read_track_metadata(&path);
         let _ = fs::remove_file(&path);
         assert_eq!(info.original_genres, vec!["House".to_owned()]);
+    }
+
+    #[test]
+    fn writes_and_reads_replaygain_tags_on_mp3() {
+        let dir = std::env::temp_dir().join("gordium-audio-tests");
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join(format!("replaygain-{}.mp3", uuid::Uuid::new_v4()));
+
+        let mut mp3 = Vec::new();
+        mp3.extend_from_slice(b"ID3\x04\x00\x00\x00\x00\x00\x00");
+        for _ in 0..2 {
+            let mut frame = vec![0u8; 960];
+            frame[0..4].copy_from_slice(&[0xFF, 0xFB, 0xE4, 0x44]);
+            mp3.extend_from_slice(&frame);
+        }
+        fs::write(&path, &mp3).unwrap();
+
+        let write_result = write_replaygain_tags_to_file(&path, -3.25, 0.891251);
+        assert!(write_result.is_ok(), "write failed: {write_result:?}");
+
+        let info = read_track_metadata(&path);
+        let _ = fs::remove_file(&path);
+        let rg = info.replay_gain_db.expect("expected replay_gain_db");
+        assert!((rg - (-3.25)).abs() < 0.01, "expected -3.25 dB, got {rg}");
     }
 }

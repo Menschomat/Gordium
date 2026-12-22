@@ -1,6 +1,7 @@
 mod db;
 mod genres;
 mod import;
+pub mod loudness;
 mod persistence;
 mod rekordbox;
 mod tracks;
@@ -128,6 +129,7 @@ impl LibraryStore {
             duplicate_groups: inner.duplicate_groups.clone(),
             pinned_genre_ids: inner.state.pinned_genre_ids.clone(),
             rekordbox: inner.state.rekordbox.clone(),
+            loudness: inner.state.loudness.clone(),
             counts,
             undo_label: inner.undo_stack.last().map(|u| u.label.clone()),
             undo_count: inner.undo_stack.len(),
