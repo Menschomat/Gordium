@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use serde::Serialize;
 
@@ -104,30 +104,77 @@ impl LibraryStore {
             ));
         }
 
-        progress.start(Some(total), Some("Measuring loudness…".to_owned()));
+        let worker_count = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .saturating_sub(1)
+            .clamp(1, 16)
+            .min(total);
+
+        progress.start(
+            Some(total),
+            Some(format!(
+                "Measuring loudness ({worker_count} thread{})…",
+                if worker_count == 1 { "" } else { "s" }
+            )),
+        );
+
+        let next_idx = AtomicUsize::new(0);
+        let completed_count = AtomicUsize::new(0);
+        let canceled = AtomicBool::new(false);
+        let targets_ref = &targets;
+
+        let worker_outputs = std::thread::scope(|scope| {
+            let mut handles = Vec::with_capacity(worker_count);
+            for _ in 0..worker_count {
+                let next_idx = &next_idx;
+                let completed_count = &completed_count;
+                let canceled = &canceled;
+                handles.push(scope.spawn(move || {
+                    let mut local_results = Vec::new();
+                    let mut local_failed = Vec::new();
+                    loop {
+                        if cancel_flag.load(Ordering::Relaxed) {
+                            canceled.store(true, Ordering::Relaxed);
+                            break;
+                        }
+                        let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                        let Some((id, path_str, filename)) = targets_ref.get(idx) else {
+                            break;
+                        };
+                        match analyze_file_loudness(Path::new(path_str), cancel_flag) {
+                            Ok(measurement) => {
+                                local_results.push((id.clone(), measurement));
+                            }
+                            Err(LoudnessError::Canceled) => {
+                                canceled.store(true, Ordering::Relaxed);
+                                break;
+                            }
+                            Err(LoudnessError::Failed(err)) => {
+                                local_failed.push(format!("{filename}: {err}"));
+                            }
+                        }
+                        let done = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
+                        progress.advance(done, Some(total), Some(filename.clone()));
+                    }
+                    (local_results, local_failed)
+                }));
+            }
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().ok())
+                .collect::<Vec<_>>()
+        });
+
         let mut results: HashMap<String, LoudnessMeasurement> = HashMap::new();
         let mut failed = Vec::new();
-        let mut was_canceled = false;
-
-        for (idx, (id, path_str, filename)) in targets.into_iter().enumerate() {
-            if cancel_flag.load(Ordering::Relaxed) {
-                was_canceled = true;
-                break;
+        for (local_results, local_failed) in worker_outputs {
+            for (id, measurement) in local_results {
+                results.insert(id, measurement);
             }
-            progress.advance(idx + 1, Some(total), Some(filename.clone()));
-            match analyze_file_loudness(Path::new(&path_str), cancel_flag) {
-                Ok(measurement) => {
-                    results.insert(id, measurement);
-                }
-                Err(LoudnessError::Canceled) => {
-                    was_canceled = true;
-                    break;
-                }
-                Err(LoudnessError::Failed(err)) => {
-                    failed.push(format!("{filename}: {err}"));
-                }
-            }
+            failed.extend(local_failed);
         }
+        let was_canceled = canceled.load(Ordering::Relaxed);
 
         let analyzed_count = results.len();
         if !results.is_empty() {

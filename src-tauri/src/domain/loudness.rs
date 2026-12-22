@@ -121,6 +121,11 @@ fn update_cubic_peak(peak: &mut f64, s0: f64, s1: f64, s2: f64, s3: f64) {
     if abs2 > *peak {
         *peak = abs2;
     }
+    // Exact upper-bound guard: Catmull-Rom weights satisfy sum(|w|) <= 1.25 for t in [0.25, 0.75].
+    let local_max = s0.abs().max(abs1).max(abs2).max(s3.abs());
+    if local_max * 1.25 <= *peak {
+        return;
+    }
     // Check 3 sub-sample phases (t = 0.25, 0.5, 0.75) between s1 and s2.
     let a0 = -0.5 * s0 + 1.5 * s1 - 1.5 * s2 + 0.5 * s3;
     let a1 = s0 - 2.5 * s1 + 2.0 * s2 - 0.5 * s3;
@@ -181,6 +186,74 @@ impl LoudnessAccumulator {
     }
 
     fn push_interleaved(&mut self, samples: &[f32]) {
+        if self.channels == 2 {
+            self.push_stereo(samples);
+            return;
+        }
+        self.push_interleaved_generic(samples);
+    }
+
+    /// Register-friendly stereo fast-path avoiding per-sample heap indexing and channel-weight checks.
+    fn push_stereo(&mut self, samples: &[f32]) {
+        let s1 = self.stage1;
+        let s2 = self.stage2;
+        let mut l1 = self.state1[0];
+        let mut r1 = self.state1[1];
+        let mut l2 = self.state2[0];
+        let mut r2 = self.state2[1];
+        let mut hl = self.hist[0];
+        let mut hr = self.hist[1];
+        let mut true_peak = self.true_peak;
+        let hop_len = self.hop_len;
+        let mut hop_pos = self.hop_pos;
+        let mut hop_energy = self.hop_energy;
+        let mut total_energy = self.total_energy;
+        let mut total_frames = self.total_frames;
+
+        let (pairs, _) = samples.as_chunks::<2>();
+        for pair in pairs {
+            let xl = pair[0] as f64;
+            let xr = pair[1] as f64;
+
+            update_cubic_peak(&mut true_peak, hl[0], hl[1], hl[2], xl);
+            hl[0] = hl[1];
+            hl[1] = hl[2];
+            hl[2] = xl;
+
+            update_cubic_peak(&mut true_peak, hr[0], hr[1], hr[2], xr);
+            hr[0] = hr[1];
+            hr[1] = hr[2];
+            hr[2] = xr;
+
+            let yl = l2.process(&s2, l1.process(&s1, xl));
+            let yr = r2.process(&s2, r1.process(&s1, xr));
+            let frame_sq = yl * yl + yr * yr;
+
+            hop_energy += frame_sq;
+            total_energy += frame_sq;
+            hop_pos += 1;
+            total_frames += 1;
+            if hop_pos == hop_len {
+                self.hop_energies.push(hop_energy);
+                hop_energy = 0.0;
+                hop_pos = 0;
+            }
+        }
+
+        self.state1[0] = l1;
+        self.state1[1] = r1;
+        self.state2[0] = l2;
+        self.state2[1] = r2;
+        self.hist[0] = hl;
+        self.hist[1] = hr;
+        self.true_peak = true_peak;
+        self.hop_pos = hop_pos;
+        self.hop_energy = hop_energy;
+        self.total_energy = total_energy;
+        self.total_frames = total_frames;
+    }
+
+    fn push_interleaved_generic(&mut self, samples: &[f32]) {
         let ch_count = self.channels;
         if ch_count == 0 {
             return;
@@ -468,5 +541,40 @@ mod tests {
         };
         let (quiet_gain, _) = compute_replaygain(&quiet, -9.0, true);
         assert!((quiet_gain - 11.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn stereo_fast_path_matches_generic_path() {
+        let sample_rate = 48_000u32;
+        let frames = sample_rate as usize;
+        let mut buf = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let t = (i as f32) / (sample_rate as f32);
+            let l = 0.35 * (2.0 * std::f32::consts::PI * 220.0 * t).sin();
+            let r = 0.25 * (2.0 * std::f32::consts::PI * 1_100.0 * t).cos();
+            buf.push(l);
+            buf.push(r);
+        }
+
+        let mut fast = LoudnessAccumulator::new(sample_rate, 2);
+        fast.push_interleaved(&buf);
+        let fast_m = fast.finish();
+
+        let mut generic = LoudnessAccumulator::new(sample_rate, 2);
+        generic.push_interleaved_generic(&buf);
+        let generic_m = generic.finish();
+
+        assert!(
+            (fast_m.integrated_lufs - generic_m.integrated_lufs).abs() < 1e-9,
+            "lufs mismatch: fast={} generic={}",
+            fast_m.integrated_lufs,
+            generic_m.integrated_lufs
+        );
+        assert!(
+            (fast_m.true_peak_dbtp - generic_m.true_peak_dbtp).abs() < 1e-9,
+            "peak mismatch: fast={} generic={}",
+            fast_m.true_peak_dbtp,
+            generic_m.true_peak_dbtp
+        );
     }
 }
