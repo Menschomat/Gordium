@@ -26,7 +26,7 @@ walkdir = "3"
 uuid = { version = "1", features = ["v4"] }
 trash = "5"
 ureq = "3.6"
-quick-xml = "0.41"
+quick-xml = "0.42"
 rusqlite = { version = "0.41", features = ["bundled"] }
 
 [features]
