@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import MusicNote from 'phosphor-svelte/lib/MusicNote';
   import Pause from 'phosphor-svelte/lib/Pause';
   import Play from 'phosphor-svelte/lib/Play';
@@ -93,6 +94,100 @@
     onRetryTrack,
   }: Props = $props();
 
+  const ROW_HEIGHT_PX = 36;
+  const HEADER_HEIGHT_PX = 32;
+  const OVERSCAN_ROWS = 12;
+  const VIRTUALIZE_THRESHOLD = 80;
+  const DEFAULT_VIEWPORT_HEIGHT = 720;
+
+  let scrollContainerEl = $state<HTMLDivElement | null>(null);
+  let scrollTop = $state(0);
+  let viewportHeight = $state(0);
+
+  const isVirtualized = $derived(tracks.length > VIRTUALIZE_THRESHOLD);
+  const effectiveViewport = $derived(viewportHeight > 0 ? viewportHeight : DEFAULT_VIEWPORT_HEIGHT);
+  const startIndex = $derived(
+    isVirtualized ? Math.max(0, Math.floor(scrollTop / ROW_HEIGHT_PX) - OVERSCAN_ROWS) : 0,
+  );
+  const endIndex = $derived(
+    isVirtualized
+      ? Math.min(
+          tracks.length,
+          Math.ceil((scrollTop + effectiveViewport) / ROW_HEIGHT_PX) + OVERSCAN_ROWS,
+        )
+      : tracks.length,
+  );
+  const visibleTracks = $derived(isVirtualized ? tracks.slice(startIndex, endIndex) : tracks);
+  const topSpacerHeight = $derived(startIndex * ROW_HEIGHT_PX);
+  const bottomSpacerHeight = $derived(Math.max(0, tracks.length - endIndex) * ROW_HEIGHT_PX);
+  const visibleColCount = $derived(
+    7 +
+      (colArtist ? 1 : 0) +
+      (colCodec ? 1 : 0) +
+      (colSampleRate ? 1 : 0) +
+      (colBitrate ? 1 : 0) +
+      (colSize ? 1 : 0) +
+      (colLoudness ? 1 : 0),
+  );
+
+  $effect(() => {
+    const el = scrollContainerEl;
+    if (!el) return;
+    viewportHeight = el.clientHeight;
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      viewportHeight = el.clientHeight;
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  });
+
+  // Clamp scrollTop when the filtered list shrinks below the current scroll offset.
+  $effect(() => {
+    const totalHeight = tracks.length * ROW_HEIGHT_PX;
+    const view = effectiveViewport;
+    const maxScrollTop = Math.max(0, totalHeight - Math.max(0, view - HEADER_HEIGHT_PX));
+    if (scrollTop > maxScrollTop) {
+      scrollTop = maxScrollTop;
+      if (scrollContainerEl) {
+        scrollContainerEl.scrollTop = maxScrollTop;
+      }
+    }
+  });
+
+  // Scroll the active track into view when selection changes (e.g., keyboard navigation or reveal).
+  $effect(() => {
+    const targetId = activeTrackId;
+    if (!targetId) return;
+    const idx = untrack(() => tracks.findIndex((t) => t.id === targetId));
+    if (idx < 0) return;
+    const currentScroll = untrack(() => scrollTop);
+    const bodyViewport = Math.max(
+      ROW_HEIGHT_PX,
+      untrack(() => effectiveViewport) - HEADER_HEIGHT_PX,
+    );
+    const rowTop = idx * ROW_HEIGHT_PX;
+    const rowBottom = rowTop + ROW_HEIGHT_PX;
+    let nextScroll = currentScroll;
+    if (rowTop < currentScroll) {
+      nextScroll = rowTop;
+    } else if (rowBottom > currentScroll + bodyViewport) {
+      nextScroll = rowBottom - bodyViewport;
+    }
+    if (nextScroll !== currentScroll) {
+      scrollTop = nextScroll;
+      if (scrollContainerEl) {
+        scrollContainerEl.scrollTop = nextScroll;
+      }
+    }
+  });
+
+  function handleScroll(event: Event) {
+    scrollTop = (event.currentTarget as HTMLDivElement).scrollTop;
+  }
+
   function ariaSort(key: SortKey): 'ascending' | 'descending' | 'none' {
     if (sortKey !== key) return 'none';
     return sortDir === 'asc' ? 'ascending' : 'descending';
@@ -109,13 +204,18 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
 <div
+  bind:this={scrollContainerEl}
+  onscroll={handleScroll}
   class="min-h-0 flex-1 overflow-auto rounded-xl border border-neutral-200 bg-white focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:border-neutral-800 dark:bg-neutral-900"
   role="region"
   aria-label="Tracks table"
   tabindex="0"
   onkeydown={onTableKeydown}
 >
-  <table class="w-full border-collapse text-left text-sm whitespace-nowrap">
+  <table
+    aria-rowcount={tracks.length}
+    class="w-full border-collapse text-left text-sm whitespace-nowrap"
+  >
     <thead
       class="sticky top-0 z-10 border-b border-neutral-200 bg-neutral-50 text-xs font-medium whitespace-nowrap text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950/95 dark:text-neutral-400"
     >
@@ -237,8 +337,16 @@
       </tr>
     </thead>
     <tbody class="divide-y divide-neutral-200/80 dark:divide-neutral-800/80">
-      {#each tracks as track (track.id)}
+      {#if isVirtualized && topSpacerHeight > 0}
+        <tr aria-hidden="true" data-testid="virtual-spacer-top">
+          <td colspan={visibleColCount} class="border-0 p-0" style={`height: ${topSpacerHeight}px;`}
+          ></td>
+        </tr>
+      {/if}
+      {#each visibleTracks as track, i (track.id)}
         <tr
+          aria-rowindex={startIndex + i + 1}
+          style={`height: ${ROW_HEIGHT_PX}px;`}
           onclick={() => onSelectActiveTrack(track.id)}
           ondblclick={() => {
             if (onPlayTrack && track.availability.status === 'available') {
@@ -478,6 +586,15 @@
           </td>
         </tr>
       {/each}
+      {#if isVirtualized && bottomSpacerHeight > 0}
+        <tr aria-hidden="true" data-testid="virtual-spacer-bottom">
+          <td
+            colspan={visibleColCount}
+            class="border-0 p-0"
+            style={`height: ${bottomSpacerHeight}px;`}
+          ></td>
+        </tr>
+      {/if}
     </tbody>
   </table>
   {#if tracks.length === 0}
