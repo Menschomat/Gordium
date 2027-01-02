@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openExternalUrl, type WorkspaceSnapshot } from '$lib/features/workspace/api/workspace';
 import { emptySnapshot } from '$lib/features/workspace/state/helpers';
+import { makeGenre, makeTrack } from '$lib/testing/fixtures';
 import SwipeView from './SwipeView.svelte';
 
 vi.mock('$lib/features/workspace/api/workspace', async () => {
@@ -23,109 +24,51 @@ function makeSwipeSnapshot(deferredB = false): WorkspaceSnapshot {
     ...base,
     roots: [{ id: 'r-1', path: '/music', addedAtMs: 1 }],
     genres: [
-      {
+      makeGenre({
         id: 'g-afro',
         name: 'Afro House',
-        parentId: null,
-        sortOrder: 0,
         fullPath: 'Afro House',
-        hasNameCollision: false,
-        directCount: 0,
-        inclusiveCount: 0,
-      },
-      {
+      }),
+      makeGenre({
         id: 'g-house',
         name: 'House',
-        parentId: null,
         sortOrder: 1,
         fullPath: 'House',
-        hasNameCollision: false,
-        directCount: 0,
-        inclusiveCount: 0,
-      },
+      }),
     ],
     pinnedGenreIds: ['g-afro', 'g-house'],
     tracks: [
-      {
+      makeTrack({
         id: 't-a',
         canonicalPath: '/music/a.wav',
-        rootId: 'r-1',
         filename: 'a.wav',
-        folderPath: '/music',
         title: 'Track A',
         artist: 'Artist A',
-        mix: null,
-        releaseAlbum: null,
-        label: null,
-        year: null,
-        bpm: null,
-        musicalKey: null,
-        sourceLinks: [],
-        playbackReports: [],
         durationSecs: 45,
         format: 'WAV',
         detectedContainer: 'WAV',
-        extensionMismatch: false,
         codec: 'PCM',
-        sampleRateHz: 44100,
         bitDepth: 16,
         bitrateKbps: 1411,
         bitrateKind: 'pcm_calculated',
-        channels: 2,
-        hasArtwork: false,
-        integratedLufs: null,
-        truePeakDbtp: null,
-        replayGainDb: null,
-        originalGenres: [],
-        previousOriginalGenres: null,
-        sourceTagsChanged: false,
-        approvedGenreId: null,
-        swipeDeferred: false,
-        availability: { status: 'available' },
         fileSize: 100,
-        id3Locked: false,
-        resolution: { kind: 'missing' },
-      },
-      {
+      }),
+      makeTrack({
         id: 't-b',
         canonicalPath: '/music/b.aiff',
-        rootId: 'r-1',
         filename: 'b.aiff',
-        folderPath: '/music',
         title: 'Track B',
         artist: 'Artist B',
-        mix: null,
-        releaseAlbum: null,
-        label: null,
-        year: null,
-        bpm: null,
-        musicalKey: null,
-        sourceLinks: [],
-        playbackReports: [],
         durationSecs: 30,
         format: 'AIFF',
         detectedContainer: 'AIFF',
-        extensionMismatch: false,
         codec: 'PCM',
-        sampleRateHz: 44100,
         bitDepth: 16,
         bitrateKbps: 1411,
         bitrateKind: 'pcm_calculated',
-        channels: 2,
-        hasArtwork: false,
-        integratedLufs: null,
-        truePeakDbtp: null,
-        replayGainDb: null,
-        originalGenres: [],
-        previousOriginalGenres: null,
-        sourceTagsChanged: false,
-        approvedGenreId: null,
         swipeDeferred: deferredB,
-        availability: { status: 'available' },
         fileSize: 100,
-        id3Locked: false,
-        resolution: { kind: 'missing' },
-      },
+      }),
     ],
     counts: {
       total: 2,
@@ -284,16 +227,14 @@ describe('SwipeView', () => {
     const onSetPinnedGenres = vi.fn().mockResolvedValue(undefined);
     const onAssignTrack = vi.fn().mockResolvedValue(true);
 
-    const genres = Array.from({ length: 13 }, (_, idx) => ({
-      id: `g-${idx + 1}`,
-      name: `Genre ${idx + 1}`,
-      parentId: null,
-      sortOrder: idx,
-      fullPath: `Genre ${idx + 1}`,
-      hasNameCollision: false,
-      directCount: 0,
-      inclusiveCount: 0,
-    }));
+    const genres = Array.from({ length: 13 }, (_, idx) =>
+      makeGenre({
+        id: `g-${idx + 1}`,
+        name: `Genre ${idx + 1}`,
+        sortOrder: idx,
+        fullPath: `Genre ${idx + 1}`,
+      }),
+    );
     const pinnedGenreIds = genres.slice(0, 12).map((g) => g.id);
 
     render(SwipeView, {

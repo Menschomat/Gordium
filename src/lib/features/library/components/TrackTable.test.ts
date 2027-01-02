@@ -1,49 +1,19 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { GenreView, ResolvedTrackView } from '$lib/features/workspace/api/workspace';
+import { makeTrack } from '$lib/testing/fixtures';
 import TrackTable from './TrackTable.svelte';
 
 function makeTracks(count: number): ResolvedTrackView[] {
-  return Array.from({ length: count }, (_, idx) => ({
-    id: `t-${idx}`,
-    canonicalPath: `/music/track-${idx}.mp3`,
-    rootId: 'r-1',
-    filename: `track-${idx}.mp3`,
-    folderPath: '/music',
-    title: `Track ${idx}`,
-    artist: `Artist ${idx}`,
-    mix: null,
-    releaseAlbum: null,
-    label: null,
-    year: null,
-    bpm: null,
-    musicalKey: null,
-    sourceLinks: [],
-    playbackReports: [],
-    durationSecs: 180,
-    format: 'MP3',
-    detectedContainer: 'MP3',
-    extensionMismatch: false,
-    codec: 'MP3',
-    sampleRateHz: 44100,
-    bitDepth: null,
-    bitrateKbps: 320,
-    bitrateKind: 'cbr',
-    channels: 2,
-    hasArtwork: false,
-    integratedLufs: null,
-    truePeakDbtp: null,
-    replayGainDb: null,
-    originalGenres: [],
-    previousOriginalGenres: null,
-    sourceTagsChanged: false,
-    approvedGenreId: null,
-    swipeDeferred: false,
-    availability: { status: 'available' },
-    fileSize: 1024,
-    id3Locked: false,
-    resolution: { kind: 'missing' },
-  }));
+  return Array.from({ length: count }, (_, idx) =>
+    makeTrack({
+      id: `t-${idx}`,
+      canonicalPath: `/music/track-${idx}.mp3`,
+      filename: `track-${idx}.mp3`,
+      title: `Track ${idx}`,
+      artist: `Artist ${idx}`,
+    }),
+  );
 }
 
 function baseProps(tracks: ResolvedTrackView[], activeTrackId: string | null = null) {

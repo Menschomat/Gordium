@@ -2,50 +2,30 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ResolvedTrackView } from '$lib/features/workspace/api/workspace';
+import { makeTrack as makeBaseTrack } from '$lib/testing/fixtures';
 import AutoGainModal from './AutoGainModal.svelte';
 
 function makeTrack(overrides: Partial<ResolvedTrackView> = {}): ResolvedTrackView {
-  return {
-    id: 't-1',
+  return makeBaseTrack({
     canonicalPath: '/music/track.aiff',
-    rootId: 'r-1',
     filename: 'track.aiff',
-    folderPath: '/music',
     title: 'Acid Groove',
     artist: 'DJ Test',
-    mix: null,
-    releaseAlbum: null,
-    label: null,
-    year: null,
     bpm: 140,
     musicalKey: '8A',
-    sourceLinks: [],
-    playbackReports: [],
     durationSecs: 300,
     format: 'AIFF',
     detectedContainer: 'AIFF',
-    extensionMismatch: false,
     codec: 'PCM',
-    sampleRateHz: 44100,
     bitDepth: 16,
     bitrateKbps: 1411,
     bitrateKind: 'pcm_calculated',
-    channels: 2,
-    hasArtwork: false,
     integratedLufs: -12.0,
     truePeakDbtp: -0.5,
-    replayGainDb: null,
     originalGenres: ['Techno'],
-    previousOriginalGenres: null,
-    sourceTagsChanged: false,
-    approvedGenreId: null,
-    swipeDeferred: false,
-    availability: { status: 'available' },
     fileSize: 50_000_000,
-    id3Locked: false,
-    resolution: { kind: 'missing' },
     ...overrides,
-  };
+  });
 }
 
 describe('AutoGainModal', () => {

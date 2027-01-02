@@ -5,6 +5,7 @@ import {
   type ResolvedTrackView,
   type WaveformData,
 } from '$lib/features/workspace/api/workspace';
+import { makeTrack as makeBaseTrack } from '$lib/testing/fixtures';
 import {
   createAudioPlayer,
   EXCERPT_SECS,
@@ -28,47 +29,14 @@ const mockedGetAudioStreamUrl = vi.mocked(getAudioStreamUrl);
 const mockedGetTrackWaveform = vi.mocked(getTrackWaveform);
 
 function makeTrack(id: string, overrides: Partial<ResolvedTrackView> = {}): ResolvedTrackView {
-  return {
+  return makeBaseTrack({
     id,
     canonicalPath: `/music/${id}.mp3`,
-    rootId: 'r-1',
     filename: `${id}.mp3`,
-    folderPath: '/music',
     title: `Track ${id}`,
     artist: 'Artist',
-    mix: null,
-    releaseAlbum: null,
-    label: null,
-    year: null,
-    bpm: null,
-    musicalKey: null,
-    sourceLinks: [],
-    playbackReports: [],
-    durationSecs: 180,
-    format: 'MP3',
-    detectedContainer: 'MP3',
-    extensionMismatch: false,
-    codec: 'MP3',
-    sampleRateHz: 44100,
-    bitDepth: null,
-    bitrateKbps: 320,
-    bitrateKind: 'cbr',
-    channels: 2,
-    hasArtwork: false,
-    integratedLufs: null,
-    truePeakDbtp: null,
-    replayGainDb: null,
-    originalGenres: [],
-    previousOriginalGenres: null,
-    sourceTagsChanged: false,
-    approvedGenreId: null,
-    swipeDeferred: false,
-    availability: { status: 'available' },
-    fileSize: 1024,
-    id3Locked: false,
-    resolution: { kind: 'missing' },
     ...overrides,
-  };
+  });
 }
 
 function makeFakeAudio(duration = 180) {

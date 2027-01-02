@@ -2,50 +2,18 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { AudioPlayer } from '$lib/features/player/state/player.svelte';
 import type { ResolvedTrackView } from '$lib/features/workspace/api/workspace';
+import { makeTrack as makeBaseTrack } from '$lib/testing/fixtures';
 import PlayerBar from './PlayerBar.svelte';
 
 function makeTrack(overrides: Partial<ResolvedTrackView> = {}): ResolvedTrackView {
-  return {
-    id: 't-1',
+  return makeBaseTrack({
     canonicalPath: '/music/one.mp3',
-    rootId: 'r-1',
     filename: 'one.mp3',
-    folderPath: '/music',
     title: 'Solar Drift',
     artist: 'DJ Nova',
-    mix: null,
-    releaseAlbum: null,
-    label: null,
-    year: null,
-    bpm: null,
-    musicalKey: null,
-    sourceLinks: [],
-    playbackReports: [],
     durationSecs: 210,
-    format: 'MP3',
-    detectedContainer: 'MP3',
-    extensionMismatch: false,
-    codec: 'MP3',
-    sampleRateHz: 44100,
-    bitDepth: null,
-    bitrateKbps: 320,
-    bitrateKind: 'cbr',
-    channels: 2,
-    hasArtwork: false,
-    integratedLufs: null,
-    truePeakDbtp: null,
-    replayGainDb: null,
-    originalGenres: [],
-    previousOriginalGenres: null,
-    sourceTagsChanged: false,
-    approvedGenreId: null,
-    swipeDeferred: false,
-    availability: { status: 'available' },
-    fileSize: 1024,
-    id3Locked: false,
-    resolution: { kind: 'missing' },
     ...overrides,
-  };
+  });
 }
 
 function makeMockPlayer(overrides: Partial<AudioPlayer> = {}): AudioPlayer {
