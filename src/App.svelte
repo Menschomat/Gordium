@@ -886,7 +886,6 @@
         onToggleDirectOnly={(v) => (libraryDirectOnly = v)}
         onSearchChange={(v) => (librarySearch = v)}
         onImportDialog={() => void handleImportDialog()}
-        onImportPath={(p) => void handleImportPath(p)}
         onRescan={() => void handleRescan()}
         onPreviewRemoveRoot={handlePreviewRemoveRoot}
         onRemoveRoot={handleRemoveRoot}

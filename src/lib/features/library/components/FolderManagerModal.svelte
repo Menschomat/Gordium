@@ -13,7 +13,6 @@
     snapshot: WorkspaceSnapshot;
     isBusy: boolean;
     onImportDialog: () => void;
-    onImportPath: (path: string) => void;
     onRescan: () => void;
     onPreviewRemoveRoot: (rootId: string) => Promise<ImpactPreview | null>;
     onRemoveRoot: (rootId: string) => Promise<void>;
@@ -24,14 +23,12 @@
     snapshot,
     isBusy,
     onImportDialog,
-    onImportPath,
     onRescan,
     onPreviewRemoveRoot,
     onRemoveRoot,
     onClose,
   }: Props = $props();
 
-  let manualPath = $state('');
   let pendingRemove = $state<{ root: ImportRoot; preview: ImpactPreview } | null>(null);
 
   const rootRows = $derived.by(() => {
@@ -49,14 +46,6 @@
       return { root, total: stats.total, unavailable: stats.unavailable };
     });
   });
-
-  function handlePathSubmit(event: SubmitEvent) {
-    event.preventDefault();
-    const trimmed = manualPath.trim();
-    if (!trimmed) return;
-    onImportPath(trimmed);
-    manualPath = '';
-  }
 
   async function openRemovePreview(root: ImportRoot) {
     const preview = await onPreviewRemoveRoot(root.id);
@@ -92,24 +81,6 @@
       </button>
     {/if}
   </div>
-
-  <form onsubmit={handlePathSubmit} class="mt-3 flex items-center gap-2">
-    <label for="folder-manager-path" class="sr-only">Add folder path</label>
-    <input
-      id="folder-manager-path"
-      type="text"
-      bind:value={manualPath}
-      placeholder="/path/to/music/folder"
-      class="min-w-0 flex-1 rounded-lg border border-neutral-300 bg-transparent px-3 py-1.5 text-xs focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:border-neutral-700"
-    />
-    <button
-      type="submit"
-      disabled={isBusy || !manualPath.trim()}
-      class="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
-    >
-      Add path
-    </button>
-  </form>
 
   {#if rootRows.length === 0}
     <div

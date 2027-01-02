@@ -2,7 +2,6 @@
   import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
   import Columns from 'phosphor-svelte/lib/Columns';
   import FolderOpen from 'phosphor-svelte/lib/FolderOpen';
-  import FolderSimplePlus from 'phosphor-svelte/lib/FolderSimplePlus';
   import Info from 'phosphor-svelte/lib/Info';
   import SidebarSimple from 'phosphor-svelte/lib/SidebarSimple';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -53,7 +52,6 @@
     onToggleDirectOnly: (value: boolean) => void;
     onSearchChange: (value: string) => void;
     onImportDialog: () => void;
-    onImportPath: (path: string) => void;
     onRescan: () => void;
     onPreviewRemoveRoot: (rootId: string) => Promise<ImpactPreview | null>;
     onRemoveRoot: (rootId: string) => Promise<void>;
@@ -151,7 +149,6 @@
     onToggleDirectOnly,
     onSearchChange,
     onImportDialog,
-    onImportPath,
     onRescan,
     onPreviewRemoveRoot,
     onRemoveRoot,
@@ -182,8 +179,6 @@
     onPlayTrack,
   }: Props = $props();
 
-  let manualPath = $state('');
-  let showPathInput = $state(false);
   let showFolderManager = $state(false);
   let convertTrackIds = $state<string[] | null>(null);
   let convertForPlayer = $state(false);
@@ -968,15 +963,6 @@
     }
   }
 
-  function handleManualImport(event: SubmitEvent) {
-    event.preventDefault();
-    const trimmed = manualPath.trim();
-    if (!trimmed) return;
-    onImportPath(trimmed);
-    manualPath = '';
-    showPathInput = false;
-  }
-
   const scopeBreadcrumb = $derived.by(() => {
     if (selectedFolderPath) {
       return selectedFolderPath.split('/').filter(Boolean).slice(-2).join(' / ');
@@ -1100,24 +1086,6 @@
         <FolderOpen size={15} aria-hidden="true" />
         <span class="tabular-nums">{snapshot.roots.length}</span>
       </button>
-      <button
-        type="button"
-        disabled={isBusy}
-        aria-label="Import path"
-        title="Import folder by path"
-        onclick={() => (showPathInput = !showPathInput)}
-        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-300 text-neutral-700 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
-      >
-        <FolderSimplePlus size={16} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        disabled={isBusy}
-        onclick={onImportDialog}
-        class="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-500 focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:outline-none disabled:opacity-50"
-      >
-        Import folder
-      </button>
       {#if snapshot.roots.length > 0}
         <button
           type="button"
@@ -1132,29 +1100,6 @@
       {/if}
     </div>
   </div>
-
-  {#if showPathInput}
-    <form
-      onsubmit={handleManualImport}
-      class="flex items-center gap-2 rounded-lg border border-neutral-200 bg-white p-2.5 dark:border-neutral-800 dark:bg-neutral-900"
-    >
-      <label for="manual-import-path" class="sr-only">Folder path</label>
-      <input
-        id="manual-import-path"
-        type="text"
-        bind:value={manualPath}
-        placeholder="/path/to/music/folder"
-        class="min-w-0 flex-1 rounded-md border border-neutral-300 bg-transparent px-2.5 py-1.5 text-sm focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:border-neutral-700"
-      />
-      <button
-        type="submit"
-        disabled={isBusy}
-        class="rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-950 dark:hover:bg-neutral-200"
-      >
-        Scan
-      </button>
-    </form>
-  {/if}
 
   <!-- Main 3-pane explorer -->
   {#if snapshot.tracks.length === 0}
@@ -1430,7 +1375,6 @@
     {snapshot}
     {isBusy}
     {onImportDialog}
-    {onImportPath}
     {onRescan}
     {onPreviewRemoveRoot}
     onRemoveRoot={async (rootId) => {
