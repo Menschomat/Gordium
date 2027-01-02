@@ -661,4 +661,44 @@ describe('LibraryView', () => {
     });
     expect(screen.queryByText('1 selected')).not.toBeInTheDocument();
   });
+
+  it('filters tracks missing ReplayGain and offers Auto Gain bulk action', async () => {
+    const user = userEvent.setup();
+    const base = makeLibrarySnapshot();
+    const snapshot: WorkspaceSnapshot = {
+      ...base,
+      tracks: [
+        { ...base.tracks[0]!, replayGainDb: -3.2 },
+        { ...base.tracks[1]!, replayGainDb: null },
+      ],
+    };
+
+    render(LibraryView, {
+      snapshot,
+      selectedRootId: '',
+      selectedGenreId: '',
+      directOnly: false,
+      searchQuery: '',
+      isBusy: false,
+      onSelectRoot: vi.fn(),
+      onSelectGenre: vi.fn(),
+      onToggleDirectOnly: vi.fn(),
+      onSearchChange: vi.fn(),
+      onImportDialog: vi.fn(),
+      onRescan: vi.fn(),
+      onPreviewRemoveRoot: vi.fn().mockResolvedValue(null),
+      onRemoveRoot: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn(),
+      onGoToSwipe: vi.fn(),
+      onGoToReview: vi.fn(),
+      ...defaultConvertProps(),
+      onAnalyzeLoudness: vi.fn().mockResolvedValue(undefined),
+      onApplyReplayGain: vi.fn().mockResolvedValue(undefined),
+    });
+
+    await user.click(screen.getByRole('button', { name: /Missing ReplayGain/i }));
+    expect(screen.getByText('Drum Call')).toBeInTheDocument();
+    expect(screen.queryByText('Deep Cut')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Auto Gain (1)' })).toBeInTheDocument();
+  });
 });

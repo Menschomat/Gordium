@@ -8,6 +8,7 @@
     | 'missing'
     | 'review'
     | 'locked'
+    | 'missing_replaygain'
     | 'incompatible'
     | 'reported_fail'
     | 'mismatch'
@@ -34,6 +35,7 @@
     quickFilter: QuickFilter;
     selectedGenreId: string;
     selectedFolderPath: string;
+    missingReplayGainCount: number;
     incompatibleCount: number;
     reportedFailCount: number;
     mismatchCount: number;
@@ -53,6 +55,7 @@
     quickFilter,
     selectedGenreId,
     selectedFolderPath,
+    missingReplayGainCount,
     incompatibleCount,
     reportedFailCount,
     mismatchCount,
@@ -142,6 +145,22 @@
           <span class="tabular-nums opacity-70">{counts.lockedFormat}</span>
         </button>
       </li>
+      {#if missingReplayGainCount > 0 || quickFilter === 'missing_replaygain'}
+        <li>
+          <button
+            type="button"
+            onclick={() => onQuickFilterChange('missing_replaygain')}
+            class={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left ${
+              quickFilter === 'missing_replaygain'
+                ? 'bg-amber-500/20 font-medium text-amber-900 dark:text-amber-200'
+                : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
+            }`}
+          >
+            <span>Missing ReplayGain</span>
+            <span class="tabular-nums opacity-70">{missingReplayGainCount}</span>
+          </button>
+        </li>
+      {/if}
       {#if counts.duplicates > 0}
         <li>
           <button

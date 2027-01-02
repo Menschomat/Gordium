@@ -36,7 +36,7 @@
   import BatchMetadataModal from './BatchMetadataModal.svelte';
   import ConvertFormatModal from './ConvertFormatModal.svelte';
   import FolderManagerModal from './FolderManagerModal.svelte';
-  import LibrarySidebar from './LibrarySidebar.svelte';
+  import LibrarySidebar, { type QuickFilter } from './LibrarySidebar.svelte';
   import TrackTable from './TrackTable.svelte';
   import MetadataWorkbenchModal from './MetadataWorkbenchModal.svelte';
   import TrackInspector from './TrackInspector.svelte';
@@ -113,18 +113,6 @@
     onPlayTrack?:
       ((trackId: string, queueIds: string[], durationHint: number | null) => void) | undefined;
   }
-
-  type QuickFilter =
-    | 'all'
-    | 'missing'
-    | 'review'
-    | 'locked'
-    | 'incompatible'
-    | 'reported_fail'
-    | 'mismatch'
-    | 'offline'
-    | 'unreadable'
-    | 'duplicates';
 
   type SortKey =
     | 'title'
@@ -320,6 +308,9 @@
   });
 
   const mismatchCount = $derived(snapshot.tracks.filter((t) => t.extensionMismatch).length);
+  const missingReplayGainCount = $derived(
+    snapshot.tracks.filter((t) => t.replayGainDb === null).length,
+  );
   const incompatibleCount = $derived(
     compatibilityReports.filter((r) => r.verdict === 'incompatible').length,
   );
@@ -521,6 +512,7 @@
         return false;
       }
       if (quickFilter === 'locked' && !track.id3Locked) return false;
+      if (quickFilter === 'missing_replaygain' && track.replayGainDb !== null) return false;
       if (
         quickFilter === 'incompatible' &&
         compatibilityByTrackId.get(track.id)?.verdict !== 'incompatible'
@@ -862,6 +854,22 @@
         disabled: isBusy,
         onclick: onGoToReview,
       });
+    } else if (quickFilter === 'missing_replaygain' && onAnalyzeLoudness && onApplyReplayGain) {
+      const eligibleIds = filteredTracks
+        .filter((t) => t.availability.status === 'available')
+        .map((t) => t.id);
+      label = hasSelection ? `${selectedIds.size} selected` : 'Missing ReplayGain';
+      sublabel = !hasSelection ? `${filteredTracks.length} track(s)` : null;
+      if (!hasSelection && eligibleIds.length > 0) {
+        actions.push({
+          id: 'auto-gain-missing',
+          label: `Auto Gain (${eligibleIds.length})`,
+          title: 'Analyze loudness and write ReplayGain 2.0 tags',
+          tone: 'primary',
+          disabled: isBusy,
+          onclick: () => (autoGainTrackIds = eligibleIds),
+        });
+      }
     } else if (hasSelection) {
       label = `${selectedIds.size} selected`;
     } else {
@@ -1142,6 +1150,7 @@
           {quickFilter}
           {selectedGenreId}
           {selectedFolderPath}
+          {missingReplayGainCount}
           {incompatibleCount}
           {reportedFailCount}
           {mismatchCount}
@@ -1297,7 +1306,7 @@
             <span class="truncate">
               {scopeBreadcrumb}
               {#if quickFilter !== 'all'}
-                · {quickFilter}
+                · {quickFilter === 'missing_replaygain' ? 'Missing ReplayGain' : quickFilter}
               {/if}
               · <span class="tabular-nums">{filteredTracks.length}</span> shown
             </span>
