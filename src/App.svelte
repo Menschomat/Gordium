@@ -123,6 +123,8 @@
   );
   let compatibilityReports = $state<TrackCompatibilityReport[]>([]);
   let showSettings = $state(false);
+  let revealTrackRequest = $state<{ trackId: string; seq: number } | null>(null);
+  let revealSeq = 0;
 
   const playableFreshCount = $derived(
     snapshot.tracks.filter(
@@ -681,8 +683,18 @@
     activeTab = 'swipe';
   }
 
-  function handleRevealPlayingTrack() {
+  function handleRevealPlayingTrack(trackId: string) {
+    revealSeq += 1;
+    revealTrackRequest = { trackId, seq: revealSeq };
     activeTab = 'library';
+  }
+
+  function handlePlayTrackFromLibrary(
+    trackId: string,
+    queueIds: string[],
+    durationHint: number | null,
+  ) {
+    void player.playTrack(trackId, { queueIds, durationHint });
   }
 
   function handleGlobalKeydown(event: KeyboardEvent) {
@@ -904,6 +916,10 @@
         {artworkBaseUrl}
         {compatibilityReports}
         onRecordPlaybackReport={handleRecordPlaybackReport}
+        playingTrackId={player.mode === 'full' ? player.currentTrackId : null}
+        isPlayerPlaying={player.mode === 'full' && player.isPlaying}
+        {revealTrackRequest}
+        onPlayTrack={handlePlayTrackFromLibrary}
       />
     {:else if activeTab === 'genres'}
       <GenreManagerView

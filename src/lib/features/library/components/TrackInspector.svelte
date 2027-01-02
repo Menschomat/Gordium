@@ -3,6 +3,8 @@
   import CheckCircle from 'phosphor-svelte/lib/CheckCircle';
   import MusicNote from 'phosphor-svelte/lib/MusicNote';
   import NotePencil from 'phosphor-svelte/lib/NotePencil';
+  import Pause from 'phosphor-svelte/lib/Pause';
+  import Play from 'phosphor-svelte/lib/Play';
   import Trash from 'phosphor-svelte/lib/Trash';
   import X from 'phosphor-svelte/lib/X';
   import {
@@ -30,7 +32,9 @@
     compatibility: TrackCompatibilityReport | null;
     duplicateGroup?: DuplicateGroupView | null | undefined;
     duplicatePeers?: ResolvedTrackView[] | undefined;
+    isPlaying?: boolean | undefined;
     onSelectTrack?: ((trackId: string) => void) | undefined;
+    onTogglePlayTrack?: ((trackId: string) => void) | undefined;
     onResolveDuplicates?: ((keepId: string, trashIds: string[]) => void) | undefined;
     onEditMetadata: (trackId: string) => void;
     onAutoGain?: ((trackId: string) => void) | undefined;
@@ -57,7 +61,9 @@
     compatibility,
     duplicateGroup = null,
     duplicatePeers = [],
+    isPlaying = false,
     onSelectTrack,
+    onTogglePlayTrack,
     onResolveDuplicates,
     onEditMetadata,
     onAutoGain,
@@ -188,16 +194,33 @@
               {track.artist ?? 'Unknown artist'}
             </div>
           </div>
-          <button
-            type="button"
-            disabled={isBusy}
-            aria-label="Edit metadata"
-            title="Open Metadata Workbench"
-            onclick={() => onEditMetadata(track.id)}
-            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-neutral-300 text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
-          >
-            <NotePencil size={14} aria-hidden="true" />
-          </button>
+          <div class="flex shrink-0 items-center gap-1">
+            {#if onTogglePlayTrack && track.availability.status === 'available'}
+              <button
+                type="button"
+                aria-label={isPlaying ? 'Pause track' : 'Play track'}
+                title={isPlaying ? 'Pause track' : 'Play track'}
+                onclick={() => onTogglePlayTrack(track.id)}
+                class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-neutral-900 text-white hover:bg-neutral-800 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:bg-neutral-100 dark:text-neutral-950 dark:hover:bg-neutral-200"
+              >
+                {#if isPlaying}
+                  <Pause size={13} weight="fill" aria-hidden="true" />
+                {:else}
+                  <Play size={13} weight="fill" aria-hidden="true" />
+                {/if}
+              </button>
+            {/if}
+            <button
+              type="button"
+              disabled={isBusy}
+              aria-label="Edit metadata"
+              title="Open Metadata Workbench"
+              onclick={() => onEditMetadata(track.id)}
+              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-neutral-300 text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            >
+              <NotePencil size={14} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </div>
 

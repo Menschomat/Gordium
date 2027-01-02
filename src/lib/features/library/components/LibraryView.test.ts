@@ -642,4 +642,44 @@ describe('LibraryView', () => {
       screen.getByText('Matching artist/title and duration (different format or copy)'),
     ).toBeInTheDocument();
   });
+
+  it('triggers playback from table button, row double-click, and inspector', async () => {
+    const user = userEvent.setup();
+    const onPlayTrack = vi.fn();
+
+    render(LibraryView, {
+      snapshot: makeLibrarySnapshot(),
+      selectedRootId: '',
+      selectedGenreId: '',
+      directOnly: false,
+      searchQuery: '',
+      isBusy: false,
+      onSelectRoot: vi.fn(),
+      onSelectGenre: vi.fn(),
+      onToggleDirectOnly: vi.fn(),
+      onSearchChange: vi.fn(),
+      onImportDialog: vi.fn(),
+      onImportPath: vi.fn(),
+      onRescan: vi.fn(),
+      onPreviewRemoveRoot: vi.fn().mockResolvedValue(null),
+      onRemoveRoot: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn(),
+      onGoToSwipe: vi.fn(),
+      onGoToReview: vi.fn(),
+      ...defaultConvertProps(),
+      playingTrackId: 't-house',
+      isPlayerPlaying: true,
+      onPlayTrack,
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Pause Deep Cut' }));
+    expect(onPlayTrack).toHaveBeenCalledWith('t-house', ['t-house', 't-afro'], 180);
+
+    await user.dblClick(screen.getByText('Drum Call'));
+    expect(onPlayTrack).toHaveBeenCalledWith('t-afro', ['t-house', 't-afro'], 200);
+
+    await user.click(screen.getByText('Deep Cut'));
+    await user.click(screen.getByRole('button', { name: 'Pause track' }));
+    expect(onPlayTrack).toHaveBeenLastCalledWith('t-house', ['t-house', 't-afro'], 180);
+  });
 });

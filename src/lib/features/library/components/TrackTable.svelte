@@ -1,5 +1,7 @@
 <script lang="ts">
   import MusicNote from 'phosphor-svelte/lib/MusicNote';
+  import Pause from 'phosphor-svelte/lib/Pause';
+  import Play from 'phosphor-svelte/lib/Play';
   import Warning from 'phosphor-svelte/lib/Warning';
   import WarningCircle from 'phosphor-svelte/lib/WarningCircle';
   import {
@@ -40,6 +42,8 @@
     selectedIds: Set<string>;
     allVisibleSelected: boolean;
     activeTrackId: string | null;
+    playingTrackId?: string | null | undefined;
+    isPlayerPlaying?: boolean | undefined;
     sortKey: SortKey;
     sortDir: 'asc' | 'desc';
     isBusy: boolean;
@@ -53,6 +57,7 @@
     onToggleSelectAll: () => void;
     onToggleSelectOne: (id: string) => void;
     onSelectActiveTrack: (id: string) => void;
+    onPlayTrack?: ((trackId: string) => void) | undefined;
     onTableKeydown: (event: KeyboardEvent) => void;
     onConvertTrack: (trackId: string) => void;
     onRetryTrack: (trackId: string) => void;
@@ -67,6 +72,8 @@
     selectedIds,
     allVisibleSelected,
     activeTrackId,
+    playingTrackId = null,
+    isPlayerPlaying = false,
     sortKey,
     sortDir,
     isBusy,
@@ -80,6 +87,7 @@
     onToggleSelectAll,
     onToggleSelectOne,
     onSelectActiveTrack,
+    onPlayTrack,
     onTableKeydown,
     onConvertTrack,
     onRetryTrack,
@@ -232,7 +240,12 @@
       {#each tracks as track (track.id)}
         <tr
           onclick={() => onSelectActiveTrack(track.id)}
-          class={`h-9 cursor-pointer ${
+          ondblclick={() => {
+            if (onPlayTrack && track.availability.status === 'available') {
+              onPlayTrack(track.id);
+            }
+          }}
+          class={`group h-9 cursor-pointer ${
             activeTrackId === track.id
               ? 'bg-amber-500/10 dark:bg-amber-500/15'
               : compatibilityByTrackId.get(track.id)?.verdict === 'incompatible'
@@ -240,7 +253,11 @@
                 : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
           }`}
         >
-          <td class="px-2 py-0" onclick={(e) => e.stopPropagation()}>
+          <td
+            class="px-2 py-0"
+            onclick={(e) => e.stopPropagation()}
+            ondblclick={(e) => e.stopPropagation()}
+          >
             <input
               type="checkbox"
               aria-label={`Select ${trackDisplayTitle(track)}`}
@@ -249,7 +266,7 @@
               class="accent-amber-600"
             />
           </td>
-          <td class="w-9 p-0">
+          <td class="relative w-9 p-0">
             {#if trackArtworkUrl(artworkBaseUrl, track)}
               <img
                 src={trackArtworkUrl(artworkBaseUrl, track)}
@@ -266,9 +283,36 @@
                 <MusicNote size={14} aria-hidden="true" />
               </div>
             {/if}
+            {#if onPlayTrack && track.availability.status === 'available'}
+              <button
+                type="button"
+                aria-label={`${playingTrackId === track.id && isPlayerPlaying ? 'Pause' : 'Play'} ${trackDisplayTitle(track)}`}
+                title={playingTrackId === track.id && isPlayerPlaying ? 'Pause' : 'Play'}
+                onclick={(e) => {
+                  e.stopPropagation();
+                  onPlayTrack(track.id);
+                }}
+                ondblclick={(e) => e.stopPropagation()}
+                class={`absolute inset-0 flex h-9 w-9 items-center justify-center bg-neutral-950/55 text-white transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none ${
+                  playingTrackId === track.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                }`}
+              >
+                {#if playingTrackId === track.id && isPlayerPlaying}
+                  <Pause size={14} weight="fill" aria-hidden="true" />
+                {:else}
+                  <Play size={14} weight="fill" aria-hidden="true" />
+                {/if}
+              </button>
+            {/if}
           </td>
           <td class="max-w-56 px-2.5 py-0.5 leading-tight">
-            <div class="truncate text-xs font-medium text-neutral-900 dark:text-neutral-100">
+            <div
+              class={`truncate text-xs font-medium ${
+                playingTrackId === track.id
+                  ? 'text-amber-700 dark:text-amber-300'
+                  : 'text-neutral-900 dark:text-neutral-100'
+              }`}
+            >
               {trackDisplayTitle(track)}
             </div>
             <div class="truncate text-2xs text-neutral-500 dark:text-neutral-400">

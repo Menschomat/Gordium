@@ -108,6 +108,11 @@
       firmware: string | null,
       notes: string | null,
     ) => Promise<void>;
+    playingTrackId?: string | null | undefined;
+    isPlayerPlaying?: boolean | undefined;
+    revealTrackRequest?: { trackId: string; seq: number } | null | undefined;
+    onPlayTrack?:
+      ((trackId: string, queueIds: string[], durationHint: number | null) => void) | undefined;
   }
 
   type QuickFilter =
@@ -171,6 +176,10 @@
     artworkBaseUrl = '',
     compatibilityReports,
     onRecordPlaybackReport,
+    playingTrackId = null,
+    isPlayerPlaying = false,
+    revealTrackRequest = null,
+    onPlayTrack,
   }: Props = $props();
 
   let manualPath = $state('');
@@ -254,6 +263,23 @@
 
   let sortKey = $state<SortKey>('title');
   let sortDir = $state<'asc' | 'desc'>('asc');
+
+  $effect(() => {
+    if (revealTrackRequest) {
+      activeTrackId = revealTrackRequest.trackId;
+      showInspector = true;
+    }
+  });
+
+  function handlePlayTrack(trackId: string) {
+    if (!onPlayTrack) return;
+    const track =
+      filteredTracks.find((t) => t.id === trackId) ?? snapshot.tracks.find((t) => t.id === trackId);
+    const queue = filteredTracks
+      .filter((t) => t.availability.status === 'available')
+      .map((t) => t.id);
+    onPlayTrack(trackId, queue, track?.durationSecs ?? null);
+  }
 
   const selectedIds = new SvelteSet<string>();
   const collapsedFolders = new SvelteSet<string>();
@@ -1331,6 +1357,8 @@
           {selectedIds}
           {allVisibleSelected}
           {activeTrackId}
+          {playingTrackId}
+          {isPlayerPlaying}
           {sortKey}
           {sortDir}
           {isBusy}
@@ -1344,6 +1372,7 @@
           onToggleSelectAll={toggleSelectAll}
           onToggleSelectOne={toggleSelectOne}
           onSelectActiveTrack={(id) => (activeTrackId = id)}
+          onPlayTrack={onPlayTrack ? handlePlayTrack : undefined}
           onTableKeydown={handleTableKeydown}
           onConvertTrack={(id) => (convertTrackIds = [id])}
           {onRetryTrack}
@@ -1364,7 +1393,9 @@
             {artworkBaseUrl}
             duplicateGroup={activeDuplicateGroup}
             duplicatePeers={activeDuplicatePeers}
+            isPlaying={activeTrack !== null && playingTrackId === activeTrack.id && isPlayerPlaying}
             onSelectTrack={(id) => (activeTrackId = id)}
+            onTogglePlayTrack={onPlayTrack ? handlePlayTrack : undefined}
             onResolveDuplicates={onTrashTrack ? requestResolveDuplicates : undefined}
             onEditMetadata={(id) => (metadataTrackId = id)}
             onAutoGain={onAnalyzeLoudness && onApplyReplayGain
