@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
   import ArrowSquareOut from 'phosphor-svelte/lib/ArrowSquareOut';
   import DownloadSimple from 'phosphor-svelte/lib/DownloadSimple';
@@ -80,6 +81,16 @@
   );
 
   const unlockedPullTracks = $derived(pullableTracks.filter((t) => !t.id3Locked));
+
+  // Prune selections that are no longer present or fell outside the active filter scope.
+  $effect(() => {
+    const visibleIds = new SvelteSet(unlockedPullTracks.map((t) => t.trackId));
+    for (const id of untrack(() => [...selectedIds])) {
+      if (!visibleIds.has(id)) {
+        selectedIds.delete(id);
+      }
+    }
+  });
 
   const selectedPullCount = $derived(
     unlockedPullTracks.filter((t) => selectedIds.has(t.trackId)).length,

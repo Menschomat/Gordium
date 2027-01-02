@@ -598,4 +598,67 @@ describe('LibraryView', () => {
     await user.click(screen.getByRole('button', { name: 'Pause track' }));
     expect(onPlayTrack).toHaveBeenLastCalledWith('t-house', ['t-house', 't-afro'], 180);
   });
+
+  it('unselects tracks when filtered out or deleted from the snapshot', async () => {
+    const user = userEvent.setup();
+    const initial = makeLibrarySnapshot();
+
+    const { rerender } = render(LibraryView, {
+      snapshot: initial,
+      selectedRootId: '',
+      selectedGenreId: '',
+      directOnly: false,
+      searchQuery: '',
+      isBusy: false,
+      onSelectRoot: vi.fn(),
+      onSelectGenre: vi.fn(),
+      onToggleDirectOnly: vi.fn(),
+      onSearchChange: vi.fn(),
+      onImportDialog: vi.fn(),
+      onRescan: vi.fn(),
+      onPreviewRemoveRoot: vi.fn().mockResolvedValue(null),
+      onRemoveRoot: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn(),
+      onGoToSwipe: vi.fn(),
+      onGoToReview: vi.fn(),
+      ...defaultConvertProps(),
+    });
+
+    // Select "Deep Cut" and confirm the bulk action bar reports 1 selected.
+    await user.click(screen.getByLabelText('Select Deep Cut'));
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+
+    // Filter to subfolder "crate" (only "Drum Call" is visible) -> "Deep Cut" is unselected.
+    await user.click(screen.getByRole('button', { name: /crate/i }));
+    expect(screen.queryByText('1 selected')).not.toBeInTheDocument();
+
+    // Select "Drum Call" and simulate deleting it from snapshot.tracks -> unselected.
+    await user.click(screen.getByLabelText('Select Drum Call'));
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+
+    await rerender({
+      snapshot: {
+        ...initial,
+        tracks: initial.tracks.filter((t) => t.id !== 't-afro'),
+      },
+      selectedRootId: '',
+      selectedGenreId: '',
+      directOnly: false,
+      searchQuery: '',
+      isBusy: false,
+      onSelectRoot: vi.fn(),
+      onSelectGenre: vi.fn(),
+      onToggleDirectOnly: vi.fn(),
+      onSearchChange: vi.fn(),
+      onImportDialog: vi.fn(),
+      onRescan: vi.fn(),
+      onPreviewRemoveRoot: vi.fn().mockResolvedValue(null),
+      onRemoveRoot: vi.fn().mockResolvedValue(undefined),
+      onRetryTrack: vi.fn(),
+      onGoToSwipe: vi.fn(),
+      onGoToReview: vi.fn(),
+      ...defaultConvertProps(),
+    });
+    expect(screen.queryByText('1 selected')).not.toBeInTheDocument();
+  });
 });

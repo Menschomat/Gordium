@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
   import Columns from 'phosphor-svelte/lib/Columns';
   import FolderOpen from 'phosphor-svelte/lib/FolderOpen';
@@ -629,6 +630,16 @@
     ) {
       autoInspectedIds.add(t.id);
       onRetryTrack(t.id);
+    }
+  });
+
+  // Prune selections that were deleted or fell out of the current filter scope.
+  $effect(() => {
+    const visibleIds = new SvelteSet(filteredTracks.map((t) => t.id));
+    for (const id of untrack(() => [...selectedIds])) {
+      if (!visibleIds.has(id)) {
+        selectedIds.delete(id);
+      }
     }
   });
 
