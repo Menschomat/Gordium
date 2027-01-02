@@ -163,7 +163,7 @@ impl LibraryStore {
         track_id: &str,
         buckets: usize,
     ) -> Result<WaveformData, String> {
-        let buckets = buckets.clamp(16, 200);
+        let buckets = buckets.clamp(16, 400);
         let cache_key = format!("{track_id}:{buckets}");
         if let Ok(cache) = self.waveform_cache.lock()
             && let Some(cached) = cache.get(&cache_key)

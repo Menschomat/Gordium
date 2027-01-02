@@ -40,7 +40,7 @@
       player.loadExcerpt(currentId, {
         durationHint: hint,
         autoPlay: shouldAutoPlay,
-        buckets: 80,
+        buckets: 160,
       });
     });
 
@@ -66,7 +66,7 @@
       player.loadExcerpt(trackId, {
         durationHint,
         autoPlay: true,
-        buckets: 80,
+        buckets: 160,
       });
       return;
     }
@@ -78,7 +78,7 @@
       player.loadExcerpt(trackId, {
         durationHint,
         autoPlay: true,
-        buckets: 80,
+        buckets: 160,
       });
       return;
     }
@@ -90,7 +90,7 @@
       player.loadExcerpt(trackId, {
         durationHint,
         autoPlay: true,
-        buckets: 80,
+        buckets: 160,
       });
       return;
     }

@@ -8,6 +8,7 @@ import {
 import {
   createAudioPlayer,
   EXCERPT_SECS,
+  FULL_WAVEFORM_BUCKETS,
   STORAGE_MUTED_KEY,
   STORAGE_VOLUME_KEY,
 } from './player.svelte';
@@ -130,6 +131,7 @@ describe('createAudioPlayer', () => {
     expect(player.queueIndex).toBe(0);
     expect(player.canNext).toBe(true);
     expect(audio.play).toHaveBeenCalledTimes(1);
+    expect(mockedGetTrackWaveform).toHaveBeenCalledWith('a', FULL_WAVEFORM_BUCKETS);
 
     await player.next();
     expect(player.currentTrackId).toBe('b');
@@ -286,5 +288,38 @@ describe('createAudioPlayer', () => {
     const restored = createAudioPlayer();
     expect(restored.volume).toBe(0.6);
     expect(restored.muted).toBe(false);
+  });
+
+  it('syncs currentTime smoothly via requestAnimationFrame while playing', async () => {
+    const callbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi
+      .spyOn(globalThis, 'requestAnimationFrame')
+      .mockImplementation((cb: FrameRequestCallback) => {
+        callbacks.push(cb);
+        return callbacks.length;
+      });
+    const cancelSpy = vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    try {
+      const player = createAudioPlayer();
+      const audio = makeFakeAudio(180);
+      player.attachAudioElement(audio);
+      player.reconcileSnapshot([makeTrack('a')]);
+
+      await player.playTrack('a');
+      expect(rafSpy).toHaveBeenCalled();
+
+      audio.currentTime = 42.5;
+      const frame = callbacks.shift();
+      expect(frame).toBeDefined();
+      frame?.(16);
+      expect(player.currentTime).toBe(42.5);
+
+      player.pause();
+      expect(cancelSpy).toHaveBeenCalled();
+    } finally {
+      rafSpy.mockRestore();
+      cancelSpy.mockRestore();
+    }
   });
 });

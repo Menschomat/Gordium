@@ -760,7 +760,7 @@ pub fn read_track_metadata(path: &Path) -> ProbedTrackInfo {
 /// timestamps and decoding a single packet at each position. Falls back to packet-skipping
 /// sequential scanning if seeking is unsupported.
 pub fn extract_waveform(path: &Path, buckets: usize) -> Result<WaveformData, String> {
-    let bucket_count = buckets.clamp(16, 200);
+    let bucket_count = buckets.clamp(16, 400);
     let file = File::open(path).map_err(|e| format!("Unable to open audio file: {e}"))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();

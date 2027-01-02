@@ -11,6 +11,8 @@ export type RepeatMode = 'off' | 'all' | 'one';
 
 export const EXCERPT_SECS = 20;
 const EXCERPT_RATIOS = [0.5, 0.25, 0.72, 0.1, 0.85] as const;
+export const FULL_WAVEFORM_BUCKETS = 300;
+export const EXCERPT_WAVEFORM_BUCKETS = 160;
 export const PREVIOUS_RESTART_THRESHOLD_SECS = 3;
 export const STORAGE_VOLUME_KEY = 'gordium.playerVolume';
 export const STORAGE_MUTED_KEY = 'gordium.playerMuted';
@@ -139,6 +141,7 @@ export function createAudioPlayer(): AudioPlayer {
   let lastKnownFingerprints = new SvelteMap<string, string>();
   let lastKnownDurations = new SvelteMap<string, number | null>();
   let activeToken = 0;
+  let rafId: number | null = null;
 
   let mode = $state<PlayerMode>('full');
   let currentTrackId = $state<string | null>(null);
@@ -192,7 +195,32 @@ export function createAudioPlayer(): AudioPlayer {
     }
   }
 
+  function stopProgressLoop(): void {
+    if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafId);
+    }
+    rafId = null;
+  }
+
+  function startProgressLoop(): void {
+    if (rafId !== null || typeof requestAnimationFrame !== 'function') return;
+    const tick = () => {
+      rafId = null;
+      if (!isPlaying || !audioEl) return;
+      if (!isScrubbing) {
+        currentTime = audioEl.currentTime;
+        if (mode === 'excerpt' && effectiveDuration > EXCERPT_SECS && currentTime >= excerptEnd) {
+          stopPlayback();
+          return;
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+  }
+
   function stopPlayback(): void {
+    stopProgressLoop();
     if (audioEl) {
       audioEl.pause();
     }
@@ -259,8 +287,10 @@ export function createAudioPlayer(): AudioPlayer {
         return;
       }
       isPlaying = true;
+      startProgressLoop();
     } catch {
       if (token !== activeToken) return;
+      stopProgressLoop();
       isPlaying = false;
       audioError = 'Audio playback could not start.';
     }
@@ -290,8 +320,10 @@ export function createAudioPlayer(): AudioPlayer {
         return;
       }
       isPlaying = true;
+      startProgressLoop();
     } catch {
       if (token !== activeToken) return;
+      stopProgressLoop();
       isPlaying = false;
       audioError = 'Audio preview could not start. Click Retry or Skip to continue.';
     }
@@ -321,13 +353,20 @@ export function createAudioPlayer(): AudioPlayer {
     excerptStart = 0;
     sectionIndex = 0;
 
-    loadWaveformAsync(token, trackId, 120);
+    loadWaveformAsync(token, trackId, FULL_WAVEFORM_BUCKETS);
     return startFull(token, trackId);
   }
 
   function attachAudioElement(el: HTMLAudioElement | null): void {
     audioEl = el;
+    if (!el) {
+      stopProgressLoop();
+      return;
+    }
     syncAudioVolume();
+    if (isPlaying) {
+      startProgressLoop();
+    }
   }
 
   function setScrubbing(scrubbing: boolean): void {
@@ -406,7 +445,7 @@ export function createAudioPlayer(): AudioPlayer {
     excerptStart = 0;
     sectionIndex = 0;
 
-    loadWaveformAsync(token, trackId, opts.buckets ?? 80);
+    loadWaveformAsync(token, trackId, opts.buckets ?? EXCERPT_WAVEFORM_BUCKETS);
 
     void ensureStreamUrl(token, trackId).then((url) => {
       if (url && opts.autoPlay && token === activeToken) {
@@ -590,7 +629,11 @@ export function createAudioPlayer(): AudioPlayer {
       currentTime = 0;
       totalDuration = 0;
       durationHint = current.durationSecs;
-      loadWaveformAsync(token, current.id, mode === 'excerpt' ? 80 : 120);
+      loadWaveformAsync(
+        token,
+        current.id,
+        mode === 'excerpt' ? EXCERPT_WAVEFORM_BUCKETS : FULL_WAVEFORM_BUCKETS,
+      );
       if (wasPlaying) {
         if (mode === 'excerpt') {
           void startExcerpt(token, current.id, true);

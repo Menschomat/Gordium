@@ -111,6 +111,9 @@ describe('PlayerBar', () => {
     expect(screen.getByRole('contentinfo', { name: 'Audio player' })).toBeInTheDocument();
     expect(screen.getByText('Solar Drift')).toBeInTheDocument();
     expect(screen.getByText('DJ Nova')).toBeInTheDocument();
+    expect(screen.getByTestId('waveform-playhead')).toHaveStyle({
+      left: `${(30 / 210) * 100}%`,
+    });
 
     await fireEvent.click(screen.getByRole('button', { name: /Solar Drift/ }));
     expect(onRevealTrack).toHaveBeenCalledWith('t-1');
