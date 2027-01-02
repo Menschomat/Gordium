@@ -5,7 +5,9 @@ Gordium is an offline Tauri 2 desktop application for organizing DJ music librar
 ## Data Flow
 
 ```text
-Svelte views (LibraryView + TrackInspector / GenreManagerView / SwipeView / WaveformPlayer / ConvertFormatModal)
+Svelte views (LibraryView + TrackInspector / GenreManagerView / SwipeView / WaveformPlayer / PlayerBar / ConvertFormatModal)
+  -> src/lib/features/player/state/player.svelte.ts (unified full & excerpt audio engine, single <audio> element in App.svelte)
+  -> src/lib/ui/WaveformScrubber.svelte (shared seekable waveform & progress fallback)
   -> src/lib/features/workspace/api/workspace.ts (typed invoke & dialog wrappers)
   -> @tauri-apps/api/core invoke(...) & @tauri-apps/plugin-dialog open(...)
   -> src-tauri/src/lib.rs (commands + loopback AudioStreamServer + managed LibraryStore)
@@ -15,7 +17,8 @@ Svelte views (LibraryView + TrackInspector / GenreManagerView / SwipeView / Wave
 
 ## Boundaries
 
-- **UI (`src/App.svelte`, `src/lib/features/*/components/`)**: Presentation, keyboard shortcuts, local filters, session state, conversion modal, and gesture-protected playback controls. Direct imports of `@tauri-apps/api` and `@tauri-apps/api/*` in `.svelte` files are blocked by ESLint `no-restricted-imports`.
+- **UI (`src/App.svelte`, `src/lib/features/*/components/`, `src/lib/ui/WaveformScrubber.svelte`)**: Presentation, keyboard shortcuts, local filters, session state, conversion modal, and gesture-protected playback controls. Direct imports of `@tauri-apps/api` and `@tauri-apps/api/*` in `.svelte` files are blocked by ESLint `no-restricted-imports`.
+- **Audio Player (`src/lib/features/player/`)**: Single app-level `<audio>` element hosted in `src/App.svelte` and driven by `createAudioPlayer()` (`state/player.svelte.ts`). Supports `'full'` mode (docked `PlayerBar` with queue, repeat, `localStorage`-persisted volume/mute, and snapshot reconciliation) and `'excerpt'` mode (`SwipeView` / `WaveformPlayer` 20-second excerpts with section jumping). Both surfaces share `WaveformScrubber.svelte`.
 - **Feature API (`src/lib/features/workspace/api/workspace.ts`)**: Owns command names, payload construction, audio stream URL retrieval, and folder picker invocation.
 - **Rust Domain (`src-tauri/src/domain/`)**:
   - `model.rs`: Serializable state, resolution enums (including `LockedFormat`), review groups, impact previews, waveform data, and undo results.
