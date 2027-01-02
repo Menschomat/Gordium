@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import WaveformScrubber from '$lib/ui/WaveformScrubber.svelte';
   import {
     formatDuration,
     getAudioStreamUrl,
@@ -37,9 +38,6 @@
 
   const effectiveDuration = $derived(
     totalDuration > 0 ? totalDuration : (waveform?.durationSecs ?? durationHint ?? 0),
-  );
-  const progressFraction = $derived(
-    effectiveDuration > 0 ? Math.min(1, Math.max(0, currentTime / effectiveDuration)) : 0,
   );
   const excerptEnd = $derived(Math.min(effectiveDuration, excerptStart + EXCERPT_SECS));
 
@@ -229,39 +227,11 @@
     audioError = 'Audio file could not be decoded or played.';
   }
 
-  function seekToPointer(event: PointerEvent, container: HTMLElement) {
-    const rect = container.getBoundingClientRect();
-    if (rect.width <= 0 || effectiveDuration <= 0) return;
-    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    const targetTime = ratio * effectiveDuration;
+  function handleSeek(targetTime: number) {
     currentTime = targetTime;
     excerptStart = Math.max(0, Math.min(Math.max(0, effectiveDuration - EXCERPT_SECS), targetTime));
     if (audioEl && currentStreamUrl) {
       audioEl.currentTime = targetTime;
-    }
-  }
-
-  function handleScrubDown(event: PointerEvent) {
-    event.stopPropagation();
-    const target = event.currentTarget as HTMLElement;
-    isScrubbing = true;
-    target.setPointerCapture(event.pointerId);
-    seekToPointer(event, target);
-  }
-
-  function handleScrubMove(event: PointerEvent) {
-    if (!isScrubbing) return;
-    event.stopPropagation();
-    seekToPointer(event, event.currentTarget as HTMLElement);
-  }
-
-  function handleScrubUp(event: PointerEvent) {
-    if (!isScrubbing) return;
-    event.stopPropagation();
-    isScrubbing = false;
-    const target = event.currentTarget as HTMLElement;
-    if (target.hasPointerCapture(event.pointerId)) {
-      target.releasePointerCapture(event.pointerId);
     }
   }
 </script>
@@ -276,66 +246,15 @@
     onerror={handleAudioError}
   ></audio>
 
-  <!-- Seekable waveform (or truthful progress bar when waveform is unavailable) -->
-  <div
-    role="slider"
-    tabindex="0"
-    aria-label="Audio playback position"
-    aria-valuemin={0}
-    aria-valuemax={Math.round(effectiveDuration)}
-    aria-valuenow={Math.round(currentTime)}
-    data-no-swipe="true"
-    onpointerdown={handleScrubDown}
-    onpointermove={handleScrubMove}
-    onpointerup={handleScrubUp}
-    onpointercancel={handleScrubUp}
-    onkeydown={(e) => {
-      if (e.key === 'ArrowLeft' && audioEl && currentStreamUrl) {
-        e.preventDefault();
-        audioEl.currentTime = Math.max(0, currentTime - 5);
-        currentTime = audioEl.currentTime;
-      } else if (e.key === 'ArrowRight' && audioEl && currentStreamUrl) {
-        e.preventDefault();
-        audioEl.currentTime = Math.min(effectiveDuration, currentTime + 5);
-        currentTime = audioEl.currentTime;
-      }
-    }}
-    class="relative flex h-20 w-full cursor-pointer items-center overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100 px-2 select-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:border-neutral-800 dark:bg-neutral-950"
-  >
-    {#if waveform && waveform.peaks.length > 0}
-      <div class="flex h-14 w-full items-center gap-0.5">
-        {#each waveform.peaks as peak, i (i)}
-          <div
-            class={`flex-1 rounded-full ${
-              i / waveform.peaks.length <= progressFraction
-                ? 'bg-amber-500'
-                : 'bg-neutral-300 dark:bg-neutral-700'
-            }`}
-            style={`height: ${Math.max(8, Math.round(peak * 100))}%;`}
-          ></div>
-        {/each}
-      </div>
-    {:else}
-      <!-- Truthful progress bar fallback when waveform analysis is unavailable -->
-      <div class="w-full space-y-1.5">
-        <div class="h-2 w-full overflow-hidden rounded-full bg-neutral-300 dark:bg-neutral-800">
-          <div
-            class="h-full bg-amber-500"
-            style={`width: ${Math.round(progressFraction * 100)}%;`}
-          ></div>
-        </div>
-        <p class="text-center text-2xs text-neutral-500 dark:text-neutral-400">
-          {#if isLoadingWaveform}
-            Analyzing waveform…
-          {:else if waveformUnavailable}
-            Waveform unavailable — playback progress shown
-          {:else}
-            Ready to play
-          {/if}
-        </p>
-      </div>
-    {/if}
-  </div>
+  <WaveformScrubber
+    {waveform}
+    isLoading={isLoadingWaveform}
+    unavailable={waveformUnavailable}
+    {currentTime}
+    duration={effectiveDuration}
+    onSeek={handleSeek}
+    onScrubStateChange={(scrubbing) => (isScrubbing = scrubbing)}
+  />
 
   <!-- Time & controls -->
   <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
