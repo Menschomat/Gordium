@@ -9,6 +9,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import type { RekordboxSettings } from '$lib/features/workspace/api/workspace';
   import { pathBasename } from '$lib/features/workspace/state/helpers';
+  import Badge from '$lib/ui/Badge.svelte';
   import BulkActionBar from '$lib/ui/BulkActionBar.svelte';
   import DataTable from '$lib/ui/DataTable.svelte';
   import type {
@@ -509,26 +510,20 @@
                     <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
                       {track.filename}
                     </span>
-                    <span
-                      class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
-                    >
-                      {track.format}
-                    </span>
+                    <Badge tone="neutral">{track.format}</Badge>
                     {#if track.convertedFromFormat}
-                      <span
+                      <Badge
+                        tone="sky"
                         title={`Rekordbox points to the old ${track.convertedFromFormat} file; exporting XML will relink cues & playlists to this ${track.format} file.`}
-                        class="rounded bg-sky-500/15 px-1.5 py-0.5 text-2xs font-medium text-sky-800 dark:text-sky-200"
                       >
                         {track.convertedFromFormat} → {track.format}
-                      </span>
+                      </Badge>
                     {/if}
                     {#if track.id3Locked}
-                      <span
-                        class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-2xs font-medium text-amber-800 dark:text-amber-200"
-                      >
+                      <Badge tone="amber" class="gap-1">
                         <LockSimple size={11} aria-hidden="true" />
                         Locked (convert to AIFF)
-                      </span>
+                      </Badge>
                     {/if}
                   </div>
                 </td>
@@ -743,17 +738,11 @@
                         <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
                           {entry.track.filename}
                         </span>
-                        <span
-                          class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
-                        >
-                          {entry.track.format}
-                        </span>
+                        <Badge tone="neutral">{entry.track.format}</Badge>
                         {#if entry.track.convertedFromFormat}
-                          <span
-                            class="rounded bg-sky-500/15 px-1.5 py-0.5 text-2xs font-medium text-sky-800 dark:text-sky-200"
-                          >
+                          <Badge tone="sky">
                             {entry.track.convertedFromFormat} → {entry.track.format}
-                          </span>
+                          </Badge>
                         {/if}
                       </div>
                     </td>
@@ -791,16 +780,8 @@
                         <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
                           {entry.track.filename}
                         </span>
-                        <span
-                          class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
-                        >
-                          {entry.track.format}
-                        </span>
-                        <span
-                          class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-2xs font-medium text-emerald-800 dark:text-emerald-200"
-                        >
-                          New
-                        </span>
+                        <Badge tone="neutral">{entry.track.format}</Badge>
+                        <Badge tone="emerald">New</Badge>
                       </div>
                     </td>
                     <td class="px-4 py-2.5">

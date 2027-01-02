@@ -1,19 +1,18 @@
 <script lang="ts">
   import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
   import CheckCircle from 'phosphor-svelte/lib/CheckCircle';
-  import MusicNote from 'phosphor-svelte/lib/MusicNote';
   import NotePencil from 'phosphor-svelte/lib/NotePencil';
   import Pause from 'phosphor-svelte/lib/Pause';
   import Play from 'phosphor-svelte/lib/Play';
   import Trash from 'phosphor-svelte/lib/Trash';
   import X from 'phosphor-svelte/lib/X';
+  import TrackArtwork from '$lib/ui/TrackArtwork.svelte';
   import {
     formatBitrate,
     formatBytes,
     formatChannels,
     formatDuration,
     formatSampleRate,
-    trackArtworkUrl,
     type DuplicateGroupView,
     type GenreView,
     type PlaybackReportStatus,
@@ -170,21 +169,12 @@
     <div class="flex flex-col gap-4 p-3.5 text-xs">
       <!-- Full-width cover artwork -->
       <div class="flex flex-col gap-2.5">
-        {#if trackArtworkUrl(artworkBaseUrl, track)}
-          <img
-            src={trackArtworkUrl(artworkBaseUrl, track)}
-            alt={`Cover art for ${trackDisplayTitle(track)}`}
-            decoding="async"
-            class="aspect-square w-full rounded-lg object-cover ring-1 ring-neutral-200 dark:ring-neutral-700"
-          />
-        {:else}
-          <div
-            aria-hidden="true"
-            class="flex aspect-square w-full items-center justify-center rounded-lg bg-neutral-100 text-neutral-400 ring-1 ring-neutral-200 dark:bg-neutral-800 dark:text-neutral-500 dark:ring-neutral-700"
-          >
-            <MusicNote size={40} weight="thin" aria-hidden="true" />
-          </div>
-        {/if}
+        <TrackArtwork
+          {track}
+          {artworkBaseUrl}
+          size="full"
+          alt={`Cover art for ${trackDisplayTitle(track)}`}
+        />
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <div class="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">

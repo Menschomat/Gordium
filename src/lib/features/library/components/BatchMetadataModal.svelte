@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Badge from '$lib/ui/Badge.svelte';
   import DataTable from '$lib/ui/DataTable.svelte';
   import Modal from '$lib/ui/Modal.svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -6,9 +7,9 @@
     formatDuration,
     type BatchApplyCandidate,
     type BatchLookupReport,
+    type ConfidenceTier,
     type MusicBrainzCandidate,
   } from '$lib/features/workspace/api/workspace';
-  import { confidenceBadgeClass } from '$lib/features/workspace/state/helpers';
 
   interface Props {
     trackIds: string[];
@@ -34,7 +35,11 @@
   const checkedIds = new SvelteSet<string>();
   const chosenCandidateIdx = new SvelteMap<string, number>();
 
-  const badgeClass = confidenceBadgeClass;
+  function confidenceTone(tier: ConfidenceTier): 'emerald' | 'amber' | 'neutral' {
+    if (tier === 'high') return 'emerald';
+    if (tier === 'medium') return 'amber';
+    return 'neutral';
+  }
 
   async function startLookup() {
     if (isScanning || trackIds.length === 0) return;
@@ -146,21 +151,15 @@
   {:else if report}
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2 tabular-nums">
-        <span
-          class="rounded-full bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-800 dark:text-emerald-200"
-        >
+        <Badge tone="emerald" pill class="px-2 font-semibold">
           {report.highCount} high
-        </span>
-        <span
-          class="rounded-full bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-800 dark:text-amber-200"
-        >
+        </Badge>
+        <Badge tone="amber" pill class="px-2 font-semibold">
           {report.mediumCount} medium
-        </span>
-        <span
-          class="rounded-full bg-red-500/15 px-2 py-0.5 font-semibold text-red-800 dark:text-red-200"
-        >
+        </Badge>
+        <Badge tone="red" pill class="px-2 font-semibold">
           {report.lowCount} low
-        </span>
+        </Badge>
         <span class="text-neutral-500 dark:text-neutral-400">
           {report.noMatchCount} no match
           {#if report.errorCount > 0}
@@ -238,18 +237,10 @@
                 {#if selectedCandidate(item.trackId, item.candidates)}
                   <div class="flex flex-wrap gap-1.5 text-2xs">
                     {#each selectedCandidate(item.trackId, item.candidates)?.reasons ?? [] as reason, ri (ri)}
-                      <span
-                        class="rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-800 dark:text-emerald-200"
-                      >
-                        {reason}
-                      </span>
+                      <Badge tone="emerald">{reason}</Badge>
                     {/each}
                     {#each selectedCandidate(item.trackId, item.candidates)?.warnings ?? [] as warning, wi (wi)}
-                      <span
-                        class="rounded bg-amber-500/10 px-1.5 py-0.5 text-amber-800 dark:text-amber-200"
-                      >
-                        {warning}
-                      </span>
+                      <Badge tone="amber">{warning}</Badge>
                     {/each}
                   </div>
                 {/if}
@@ -264,12 +255,17 @@
             {:else if item.candidates.length === 0}
               <span class="text-neutral-500 dark:text-neutral-400">No match</span>
             {:else}
-              <span
-                class={`rounded-full px-2 py-0.5 text-2xs font-semibold uppercase ${badgeClass(selectedCandidate(item.trackId, item.candidates)?.confidence ?? 'low')}`}
+              <Badge
+                tone={confidenceTone(
+                  selectedCandidate(item.trackId, item.candidates)?.confidence ?? 'low',
+                )}
+                pill
+                uppercase
+                class="px-2 font-semibold"
               >
                 {selectedCandidate(item.trackId, item.candidates)?.confidence}
                 ({selectedCandidate(item.trackId, item.candidates)?.confidenceScore}%)
-              </span>
+              </Badge>
             {/if}
           </td>
         </tr>

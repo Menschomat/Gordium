@@ -31,7 +31,7 @@
     trackDisplayTitle,
   } from '$lib/features/workspace/state/helpers';
   import BulkActionBar, { type BulkActionItem } from '$lib/ui/BulkActionBar.svelte';
-  import Modal from '$lib/ui/Modal.svelte';
+  import ConfirmModal from '$lib/ui/ConfirmModal.svelte';
   import AutoGainModal from './AutoGainModal.svelte';
   import BatchMetadataModal from './BatchMetadataModal.svelte';
   import ConvertFormatModal from './ConvertFormatModal.svelte';
@@ -1499,10 +1499,17 @@
 {/if}
 
 {#if pendingResolve && onTrashTrack}
-  <Modal
+  <ConfirmModal
     title={pendingResolve.title}
     titleId="library-resolve-dup-title"
-    maxWidth="max-w-md"
+    confirmLabel={isResolving
+      ? 'Processing…'
+      : pendingResolve.keep || pendingResolve.keepSummary
+        ? 'Keep & trash others'
+        : 'Move to Trash'}
+    warningText="Files move to your OS Trash and are removed from Gordium. Gordium's Undo cannot restore trashed files."
+    disabled={isBusy || isResolving}
+    onConfirm={() => void confirmResolveDuplicates()}
     onClose={() => (pendingResolve = null)}
   >
     {#if pendingResolve.keep}
@@ -1536,43 +1543,23 @@
         </li>
       {/each}
     </ul>
-    <p
-      role="alert"
-      class="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-800 dark:text-red-200"
-    >
-      Files move to your OS Trash and are removed from Gordium. Gordium's Undo cannot restore
-      trashed files.
-    </p>
-
-    {#snippet footer()}
-      <button
-        type="button"
-        onclick={() => (pendingResolve = null)}
-        class="rounded-lg border border-neutral-300 px-3.5 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
-      >
-        Cancel
-      </button>
-      <button
-        type="button"
-        disabled={isBusy || isResolving}
-        onclick={() => void confirmResolveDuplicates()}
-        class="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
-      >
-        {isResolving
-          ? 'Processing…'
-          : pendingResolve?.keep || pendingResolve?.keepSummary
-            ? 'Keep & trash others'
-            : 'Move to Trash'}
-      </button>
-    {/snippet}
-  </Modal>
+  </ConfirmModal>
 {/if}
 
 {#if pendingTrashTrack && onTrashTrack}
-  <Modal
+  <ConfirmModal
     title="Move broken file to Trash?"
     titleId="library-trash-confirm-title"
-    maxWidth="max-w-md"
+    confirmLabel="Move to Trash"
+    warningText="This moves the original audio file to your OS Trash and removes it from Gordium. You can recover it from Trash, but Gordium's Undo button cannot restore trashed files."
+    disabled={isBusy}
+    onConfirm={() => {
+      const target = pendingTrashTrack;
+      pendingTrashTrack = null;
+      if (target) {
+        void onTrashTrack(target.id);
+      }
+    }}
     onClose={() => (pendingTrashTrack = null)}
   >
     <p class="text-sm font-medium text-neutral-900 dark:text-neutral-100">
@@ -1583,36 +1570,5 @@
     >
       {pendingTrashTrack.canonicalPath}
     </p>
-    <p
-      role="alert"
-      class="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-800 dark:text-red-200"
-    >
-      This moves the original audio file to your OS Trash and removes it from Gordium. You can
-      recover it from Trash, but Gordium's Undo button cannot restore trashed files.
-    </p>
-
-    {#snippet footer()}
-      <button
-        type="button"
-        onclick={() => (pendingTrashTrack = null)}
-        class="rounded-lg border border-neutral-300 px-3.5 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
-      >
-        Cancel
-      </button>
-      <button
-        type="button"
-        disabled={isBusy}
-        onclick={() => {
-          const target = pendingTrashTrack;
-          pendingTrashTrack = null;
-          if (target) {
-            void onTrashTrack(target.id);
-          }
-        }}
-        class="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
-      >
-        Move to Trash
-      </button>
-    {/snippet}
-  </Modal>
+  </ConfirmModal>
 {/if}

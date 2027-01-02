@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Badge from '$lib/ui/Badge.svelte';
   import DataTable from '$lib/ui/DataTable.svelte';
   import Modal from '$lib/ui/Modal.svelte';
   import {
@@ -123,17 +124,18 @@
             <div class="text-neutral-500 dark:text-neutral-400">{item.message}</div>
           </td>
           <td class="px-3 py-2 text-right align-top">
-            <span
-              class={`shrink-0 rounded-full px-2 py-0.5 text-2xs font-semibold uppercase ${
-                item.status === 'verified'
-                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                  : item.status === 'failed'
-                    ? 'bg-red-500/15 text-red-700 dark:text-red-300'
-                    : 'bg-neutral-500/15 text-neutral-600 dark:text-neutral-300'
-              }`}
+            <Badge
+              tone={item.status === 'verified'
+                ? 'emerald'
+                : item.status === 'failed'
+                  ? 'red'
+                  : 'neutral'}
+              pill
+              uppercase
+              class="shrink-0 px-2 font-semibold"
             >
               {item.status}
-            </span>
+            </Badge>
           </td>
         </tr>
       {/snippet}

@@ -1,16 +1,16 @@
 <script lang="ts">
-  import MusicNote from 'phosphor-svelte/lib/MusicNote';
   import Pause from 'phosphor-svelte/lib/Pause';
   import Play from 'phosphor-svelte/lib/Play';
   import Warning from 'phosphor-svelte/lib/Warning';
   import WarningCircle from 'phosphor-svelte/lib/WarningCircle';
+  import Badge from '$lib/ui/Badge.svelte';
+  import TrackArtwork from '$lib/ui/TrackArtwork.svelte';
   import VirtualTable from '$lib/ui/VirtualTable.svelte';
   import {
     formatBitrate,
     formatBytes,
     formatDuration,
     formatSampleRate,
-    trackArtworkUrl,
     type GenreView,
     type PlayerProfile,
     type ResolvedTrackView,
@@ -290,22 +290,7 @@
         />
       </td>
       <td class="relative w-9 p-0">
-        {#if trackArtworkUrl(artworkBaseUrl, track)}
-          <img
-            src={trackArtworkUrl(artworkBaseUrl, track)}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            class="block h-9 w-9 object-cover"
-          />
-        {:else}
-          <div
-            aria-hidden="true"
-            class="flex h-9 w-9 items-center justify-center bg-neutral-100 text-neutral-400 dark:bg-neutral-800 dark:text-neutral-500"
-          >
-            <MusicNote size={14} aria-hidden="true" />
-          </div>
-        {/if}
+        <TrackArtwork {track} {artworkBaseUrl} size="xs" lazy={true} />
         {#if onPlayTrack && track.availability.status === 'available'}
           <button
             type="button"
@@ -376,12 +361,13 @@
             </span>
           {/if}
           {#if track.extensionMismatch}
-            <span
-              class="rounded bg-amber-500/20 px-1 py-0.5 text-2xs font-medium text-amber-800 dark:text-amber-200"
+            <Badge
+              tone="amber"
               title={`Detected container: ${track.detectedContainer ?? 'unknown'}`}
+              class="px-1"
             >
               !
-            </span>
+            </Badge>
           {/if}
         </span>
       </td>
@@ -438,31 +424,27 @@
         {#if track.originalGenres.length === 0}
           <span class="text-neutral-400">Empty</span>
         {:else}
-          <span
-            class={track.resolution.kind === 'unrecognized' ||
-            track.resolution.kind === 'conflict' ||
-            track.resolution.kind === 'locked_format'
-              ? 'rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-800 dark:text-amber-200'
-              : 'text-neutral-700 dark:text-neutral-300'}
-          >
-            {track.originalGenres.join('; ')}
-          </span>
+          {#if track.resolution.kind === 'unrecognized' || track.resolution.kind === 'conflict' || track.resolution.kind === 'locked_format'}
+            <Badge tone="amber">{track.originalGenres.join('; ')}</Badge>
+          {:else}
+            <span class="text-neutral-700 dark:text-neutral-300">
+              {track.originalGenres.join('; ')}
+            </span>
+          {/if}
           {#if track.resolution.kind === 'locked_format'}
-            <span
-              class="ml-1 rounded bg-neutral-500/15 px-1 py-0.5 text-2xs font-medium text-neutral-600 dark:text-neutral-300"
+            <Badge
+              tone="neutral"
               title="Non-standard embedded tag shown read-only until converted to AIFF"
+              class="ml-1"
             >
               non-standard
-            </span>
+            </Badge>
           {/if}
         {/if}
         {#if track.sourceTagsChanged}
-          <span
-            class="ml-1 rounded bg-amber-500/15 px-1 py-0.5 text-2xs font-medium text-amber-700 dark:text-amber-300"
-            title="Source tag changed on disk since previous scan"
-          >
+          <Badge tone="amber" title="Source tag changed on disk since previous scan" class="ml-1">
             changed
-          </span>
+          </Badge>
         {/if}
       </td>
       <td class="px-2.5 py-0.5 text-xs font-medium {resolutionLabel(track).tone}">

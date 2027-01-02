@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Badge from '$lib/ui/Badge.svelte';
   import VirtualTable from '$lib/ui/VirtualTable.svelte';
   import Modal from '$lib/ui/Modal.svelte';
   import type { ResolvedTrackView } from '$lib/features/workspace/api/workspace';
@@ -109,11 +110,9 @@
           >
             Target loudness
           </label>
-          <span
-            class="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono font-semibold text-amber-800 tabular-nums dark:text-amber-200"
-          >
+          <Badge tone="amber" pill class="px-2 font-mono font-semibold tabular-nums">
             {targetLufs.toFixed(1)} LUFS
-          </span>
+          </Badge>
         </div>
         <label
           class="inline-flex cursor-pointer items-center gap-1.5 text-neutral-700 dark:text-neutral-300"
@@ -227,11 +226,7 @@
           <td class="px-2 py-2 text-2xs text-neutral-500 dark:text-neutral-400">
             {row.track.format}
             {#if row.track.id3Locked}
-              <span
-                class="ml-1 rounded bg-amber-500/15 px-1 py-0.5 text-2xs font-medium text-amber-800 dark:text-amber-200"
-              >
-                Locked
-              </span>
+              <Badge tone="amber" class="ml-1">Locked</Badge>
             {/if}
           </td>
           <td class="px-2 py-2 text-right text-neutral-700 dark:text-neutral-300">

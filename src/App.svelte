@@ -69,6 +69,7 @@
   } from '$lib/features/workspace/api/workspace';
   import {
     emptySnapshot,
+    isInteractiveTarget,
     type AppTab,
     type SwipeMode,
   } from '$lib/features/workspace/state/helpers';
@@ -699,13 +700,7 @@
 
   function handleGlobalKeydown(event: KeyboardEvent) {
     if (activeTab === 'swipe') return;
-    const target = event.target;
-    const isInteractive =
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLTextAreaElement ||
-      target instanceof HTMLSelectElement ||
-      target instanceof HTMLButtonElement ||
-      (target instanceof HTMLElement && target.isContentEditable);
+    const isInteractive = isInteractiveTarget(event.target);
 
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
       if (isInteractive) return;

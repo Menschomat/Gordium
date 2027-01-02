@@ -11,7 +11,6 @@
   import {
     formatDuration,
     openExternalUrl,
-    trackArtworkUrl,
     type GenreView,
     type MusicBrainzCandidate,
     type ParsedMetadataSuggestion,
@@ -23,11 +22,14 @@
   import {
     buildSoundCloudSearchQuery,
     genreDisplayLabel,
+    isEditableTarget,
     isTrackSwipeEligible,
     trackDisplayTitle,
     type SwipeMode,
   } from '$lib/features/workspace/state/helpers';
+  import ConfirmModal from '$lib/ui/ConfirmModal.svelte';
   import Modal from '$lib/ui/Modal.svelte';
+  import TrackArtwork from '$lib/ui/TrackArtwork.svelte';
   import PinEditorModal from './PinEditorModal.svelte';
   import WaveformPlayer from './WaveformPlayer.svelte';
 
@@ -370,12 +372,7 @@
   }
 
   function handleKeydown(event: KeyboardEvent) {
-    const target = event.target;
-    const isEditing =
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLTextAreaElement ||
-      target instanceof HTMLSelectElement ||
-      (target instanceof HTMLElement && target.isContentEditable);
+    const isEditing = isEditableTarget(event.target);
 
     if (event.key === 'Escape') {
       if (pendingTrashTrack) {
@@ -706,14 +703,7 @@
       class={`relative cursor-grab rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm active:cursor-grabbing motion-reduce:transform-none motion-reduce:transition-none dark:border-neutral-800 dark:bg-neutral-900 ${dragActive ? '' : 'transition-transform'}`}
     >
       <div class="flex items-start gap-4">
-        {#if trackArtworkUrl(artworkBaseUrl, currentTrack)}
-          <img
-            src={trackArtworkUrl(artworkBaseUrl, currentTrack)}
-            alt="Album artwork"
-            decoding="async"
-            class="h-16 w-16 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-800"
-          />
-        {/if}
+        <TrackArtwork track={currentTrack} {artworkBaseUrl} size="md" class="shrink-0" />
         <div class="min-w-0 flex-1">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0 flex-1">
@@ -904,10 +894,13 @@
 </div>
 
 {#if pendingTrashTrack}
-  <Modal
+  <ConfirmModal
     title="Move song to Trash?"
     titleId="trash-confirm-title"
-    maxWidth="max-w-md"
+    confirmLabel="Move to Trash"
+    warningText="This moves the original audio file to your OS Trash and removes it from Gordium. You can recover it from Trash, but Gordium's Undo button cannot restore trashed files."
+    disabled={actionLock || isBusy}
+    onConfirm={() => void handleConfirmTrash()}
     onClose={() => (pendingTrashTrack = null)}
   >
     <p class="text-sm font-medium text-neutral-900 dark:text-neutral-100">
@@ -918,32 +911,7 @@
     >
       {pendingTrashTrack.canonicalPath}
     </p>
-    <p
-      role="alert"
-      class="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-800 dark:text-red-200"
-    >
-      This moves the original audio file to your OS Trash and removes it from Gordium. You can
-      recover it from Trash, but Gordium's Undo button cannot restore trashed files.
-    </p>
-
-    {#snippet footer()}
-      <button
-        type="button"
-        onclick={() => (pendingTrashTrack = null)}
-        class="rounded-lg border border-neutral-300 px-3.5 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
-      >
-        Cancel
-      </button>
-      <button
-        type="button"
-        disabled={actionLock || isBusy}
-        onclick={() => void handleConfirmTrash()}
-        class="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
-      >
-        Move to Trash
-      </button>
-    {/snippet}
-  </Modal>
+  </ConfirmModal>
 {/if}
 
 {#if isPinEditorOpen}

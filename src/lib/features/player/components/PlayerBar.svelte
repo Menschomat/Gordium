@@ -1,5 +1,4 @@
 <script lang="ts">
-  import MusicNote from 'phosphor-svelte/lib/MusicNote';
   import Pause from 'phosphor-svelte/lib/Pause';
   import Play from 'phosphor-svelte/lib/Play';
   import Repeat from 'phosphor-svelte/lib/Repeat';
@@ -10,12 +9,9 @@
   import SpeakerX from 'phosphor-svelte/lib/SpeakerX';
   import X from 'phosphor-svelte/lib/X';
   import type { AudioPlayer } from '$lib/features/player/state/player.svelte';
-  import {
-    formatDuration,
-    trackArtworkUrl,
-    type ResolvedTrackView,
-  } from '$lib/features/workspace/api/workspace';
+  import { formatDuration, type ResolvedTrackView } from '$lib/features/workspace/api/workspace';
   import { trackDisplayTitle } from '$lib/features/workspace/state/helpers';
+  import TrackArtwork from '$lib/ui/TrackArtwork.svelte';
   import WaveformScrubber from '$lib/ui/WaveformScrubber.svelte';
 
   interface Props {
@@ -27,7 +23,6 @@
 
   let { player, track, artworkBaseUrl = '', onRevealTrack }: Props = $props();
 
-  const artworkUrl = $derived(trackArtworkUrl(artworkBaseUrl, track));
   const title = $derived(trackDisplayTitle(track));
   const repeatLabel = $derived(
     player.repeatMode === 'one'
@@ -55,21 +50,7 @@
       onclick={() => onRevealTrack(track.id)}
       class="flex min-w-0 shrink-0 items-center gap-2.5 rounded-lg text-left hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none md:w-52 dark:hover:bg-neutral-800"
     >
-      {#if artworkUrl}
-        <img
-          src={artworkUrl}
-          alt=""
-          decoding="async"
-          class="h-10 w-10 shrink-0 rounded-md object-cover ring-1 ring-neutral-200 dark:ring-neutral-700"
-        />
-      {:else}
-        <div
-          aria-hidden="true"
-          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-neutral-100 text-neutral-400 ring-1 ring-neutral-200 dark:bg-neutral-800 dark:text-neutral-500 dark:ring-neutral-700"
-        >
-          <MusicNote size={16} aria-hidden="true" />
-        </div>
-      {/if}
+      <TrackArtwork {track} {artworkBaseUrl} size="sm" class="shrink-0" />
       <div class="min-w-0 pr-1.5">
         <div class="truncate text-xs font-semibold text-neutral-900 dark:text-neutral-100">
           {title}
