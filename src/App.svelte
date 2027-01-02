@@ -87,12 +87,17 @@
     type RekordboxScanReport,
   } from '$lib/features/rekordbox/api/rekordbox';
   import SettingsModal from '$lib/features/workspace/components/SettingsModal.svelte';
+  import PlayerBar from '$lib/features/player/components/PlayerBar.svelte';
+  import { createAudioPlayer } from '$lib/features/player/state/player.svelte';
   import ToastStack, { type ToastItem } from '$lib/ui/ToastStack.svelte';
   import TaskProgressBanner from '$lib/ui/TaskProgressBanner.svelte';
   import { listenTaskProgress, type TaskProgressEvent } from '$lib/features/workspace/api/progress';
 
   const TOAST_TIMEOUT_MS = 7000;
   const MAX_TOASTS = 5;
+
+  const player = createAudioPlayer();
+  let audioEl = $state<HTMLAudioElement | null>(null);
 
   let snapshot = $state<WorkspaceSnapshot>(emptySnapshot());
   let activeTab = $state<AppTab>('library');
@@ -127,6 +132,20 @@
         t.availability.status === 'available',
     ).length,
   );
+
+  const activePlayerTrack = $derived(
+    player.currentTrackId !== null
+      ? (snapshot.tracks.find((t) => t.id === player.currentTrackId) ?? null)
+      : null,
+  );
+
+  $effect(() => {
+    player.attachAudioElement(audioEl);
+  });
+
+  $effect(() => {
+    player.reconcileSnapshot(snapshot.tracks);
+  });
 
   function dismissToast(id: number) {
     const timer = toastTimers[id];
@@ -662,24 +681,63 @@
     activeTab = 'swipe';
   }
 
+  function handleRevealPlayingTrack() {
+    activeTab = 'library';
+  }
+
   function handleGlobalKeydown(event: KeyboardEvent) {
     if (activeTab === 'swipe') return;
+    const target = event.target;
+    const isInteractive =
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement ||
+      target instanceof HTMLButtonElement ||
+      (target instanceof HTMLElement && target.isContentEditable);
+
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
-      const target = event.target;
-      const isTextInput =
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        (target instanceof HTMLElement && target.isContentEditable);
-      if (isTextInput) return;
+      if (isInteractive) return;
       if (snapshot.undoLabel) {
         event.preventDefault();
         void handleUndo();
       }
+      return;
+    }
+
+    if (showSettings || isInteractive) return;
+    if (player.mode !== 'full' || !player.currentTrackId) return;
+
+    if (event.code === 'Space' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      event.preventDefault();
+      void player.togglePlay();
+    } else if (event.shiftKey && event.key === 'ArrowLeft') {
+      event.preventDefault();
+      player.seek(player.currentTime - 10);
+    } else if (event.shiftKey && event.key === 'ArrowRight') {
+      event.preventDefault();
+      player.seek(player.currentTime + 10);
+    } else if (
+      event.key.toLowerCase() === 'm' &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      player.toggleMute();
     }
   }
 </script>
 
 <svelte:window onkeydown={handleGlobalKeydown} />
+
+<audio
+  bind:this={audioEl}
+  preload="metadata"
+  onloadedmetadata={() => player.handleLoadedMetadata()}
+  ontimeupdate={() => player.handleTimeUpdate()}
+  onended={() => player.handleEnded()}
+  onerror={() => player.handleAudioError()}
+></audio>
 
 <div
   class="flex h-dvh flex-col bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100"
@@ -880,6 +938,7 @@
         {snapshot}
         mode={swipeMode}
         {isBusy}
+        {player}
         {artworkBaseUrl}
         onModeChange={(next) => (swipeMode = next)}
         onAssignTrack={handleAssignTrack}
@@ -899,6 +958,15 @@
       />
     {/if}
   </main>
+
+  {#if activeTab !== 'swipe' && player.mode === 'full' && activePlayerTrack}
+    <PlayerBar
+      {player}
+      track={activePlayerTrack}
+      {artworkBaseUrl}
+      onRevealTrack={handleRevealPlayingTrack}
+    />
+  {/if}
 </div>
 
 {#if showSettings}
