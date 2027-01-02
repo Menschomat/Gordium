@@ -138,6 +138,19 @@ export function isTrackSwipeEligible(track: ResolvedTrackView): boolean {
   return track.resolution.kind === 'missing' && track.availability.status === 'available';
 }
 
+export function isEditableTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
+export function isInteractiveTarget(target: EventTarget | null): boolean {
+  return isEditableTarget(target) || target instanceof HTMLButtonElement;
+}
+
 export function pathBasename(path: string): string {
   return path.split('/').filter(Boolean).pop() ?? path;
 }
