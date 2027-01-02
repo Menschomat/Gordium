@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DataTable from '$lib/ui/DataTable.svelte';
   import Modal from '$lib/ui/Modal.svelte';
   import type { ResolvedTrackView } from '$lib/features/workspace/api/workspace';
   import { trackDisplayTitle } from '$lib/features/workspace/state/helpers';
@@ -190,82 +191,83 @@
       </p>
     {/if}
 
-    <div
-      class="max-h-72 overflow-auto rounded-xl border border-neutral-200 dark:border-neutral-800"
+    <DataTable
+      items={rows}
+      getKey={(r) => r.track.id}
+      ariaLabel="Auto-Gain preview"
+      containerClass="max-h-72"
+      tableClass="whitespace-nowrap"
+      theadClass="bg-neutral-50 text-2xs dark:bg-neutral-900"
+      tbodyClass="tabular-nums"
     >
-      <table class="w-full border-collapse text-left whitespace-nowrap">
-        <thead
-          class="sticky top-0 border-b border-neutral-200 bg-neutral-50 text-2xs font-medium text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400"
-        >
-          <tr>
-            <th class="px-3 py-2">Track</th>
-            <th class="px-2 py-2">Format</th>
-            <th class="px-2 py-2 text-right">Measured</th>
-            <th class="px-2 py-2 text-right">True peak</th>
-            <th class="px-2 py-2 text-right">Gain</th>
-            <th class="px-3 py-2 text-right">Projected peak</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-neutral-200/80 tabular-nums dark:divide-neutral-800/80">
-          {#each rows as row (row.track.id)}
-            <tr class={row.track.id3Locked ? 'opacity-60' : ''}>
-              <td
-                class="max-w-56 truncate px-3 py-2 font-medium text-neutral-900 dark:text-neutral-100"
+      {#snippet header()}
+        <tr>
+          <th class="px-3 py-2">Track</th>
+          <th class="px-2 py-2">Format</th>
+          <th class="px-2 py-2 text-right">Measured</th>
+          <th class="px-2 py-2 text-right">True peak</th>
+          <th class="px-2 py-2 text-right">Gain</th>
+          <th class="px-3 py-2 text-right">Projected peak</th>
+        </tr>
+      {/snippet}
+
+      {#snippet row(row)}
+        <tr class={row.track.id3Locked ? 'opacity-60' : ''}>
+          <td
+            class="max-w-56 truncate px-3 py-2 font-medium text-neutral-900 dark:text-neutral-100"
+          >
+            {trackDisplayTitle(row.track)}
+          </td>
+          <td class="px-2 py-2 text-2xs text-neutral-500 dark:text-neutral-400">
+            {row.track.format}
+            {#if row.track.id3Locked}
+              <span
+                class="ml-1 rounded bg-amber-500/15 px-1 py-0.5 text-2xs font-medium text-amber-800 dark:text-amber-200"
               >
-                {trackDisplayTitle(row.track)}
-              </td>
-              <td class="px-2 py-2 text-2xs text-neutral-500 dark:text-neutral-400">
-                {row.track.format}
-                {#if row.track.id3Locked}
-                  <span
-                    class="ml-1 rounded bg-amber-500/15 px-1 py-0.5 text-2xs font-medium text-amber-800 dark:text-amber-200"
-                  >
-                    Locked
-                  </span>
-                {/if}
-              </td>
-              <td class="px-2 py-2 text-right text-neutral-700 dark:text-neutral-300">
-                {#if row.track.integratedLufs !== null}
-                  {row.track.integratedLufs.toFixed(1)} LUFS
-                {:else}
-                  <span class="text-neutral-400">Not analyzed</span>
-                {/if}
-              </td>
-              <td class="px-2 py-2 text-right text-neutral-600 dark:text-neutral-400">
-                {#if row.track.truePeakDbtp !== null}
-                  {row.track.truePeakDbtp.toFixed(1)} dBTP
-                {:else}
-                  —
-                {/if}
-              </td>
-              <td class="px-2 py-2 text-right font-medium text-emerald-700 dark:text-emerald-300">
-                {#if row.gainDb !== null}
-                  {formatSignedDb(row.gainDb)}
-                  {#if row.isCapped}
-                    <span class="ml-1 text-2xs text-amber-700 dark:text-amber-300">cap</span>
-                  {/if}
-                {:else}
-                  —
-                {/if}
-              </td>
-              <td
-                class={`px-3 py-2 text-right ${
-                  row.isClipWarning
-                    ? 'font-semibold text-amber-700 dark:text-amber-300'
-                    : 'text-neutral-600 dark:text-neutral-400'
-                }`}
-              >
-                {#if row.projectedPeak !== null}
-                  {row.projectedPeak.toFixed(1)} dBTP
-                {:else}
-                  —
-                {/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+                Locked
+              </span>
+            {/if}
+          </td>
+          <td class="px-2 py-2 text-right text-neutral-700 dark:text-neutral-300">
+            {#if row.track.integratedLufs !== null}
+              {row.track.integratedLufs.toFixed(1)} LUFS
+            {:else}
+              <span class="text-neutral-400">Not analyzed</span>
+            {/if}
+          </td>
+          <td class="px-2 py-2 text-right text-neutral-600 dark:text-neutral-400">
+            {#if row.track.truePeakDbtp !== null}
+              {row.track.truePeakDbtp.toFixed(1)} dBTP
+            {:else}
+              —
+            {/if}
+          </td>
+          <td class="px-2 py-2 text-right font-medium text-emerald-700 dark:text-emerald-300">
+            {#if row.gainDb !== null}
+              {formatSignedDb(row.gainDb)}
+              {#if row.isCapped}
+                <span class="ml-1 text-2xs text-amber-700 dark:text-amber-300">cap</span>
+              {/if}
+            {:else}
+              —
+            {/if}
+          </td>
+          <td
+            class={`px-3 py-2 text-right ${
+              row.isClipWarning
+                ? 'font-semibold text-amber-700 dark:text-amber-300'
+                : 'text-neutral-600 dark:text-neutral-400'
+            }`}
+          >
+            {#if row.projectedPeak !== null}
+              {row.projectedPeak.toFixed(1)} dBTP
+            {:else}
+              —
+            {/if}
+          </td>
+        </tr>
+      {/snippet}
+    </DataTable>
   </div>
 
   {#snippet footer()}

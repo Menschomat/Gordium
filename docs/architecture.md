@@ -17,7 +17,7 @@ Svelte views (LibraryView + TrackInspector / GenreManagerView / SwipeView / Wave
 
 ## Boundaries
 
-- **UI (`src/App.svelte`, `src/lib/features/*/components/`, `src/lib/ui/WaveformScrubber.svelte`)**: Presentation, keyboard shortcuts, local filters, session state, conversion modal, and gesture-protected playback controls. Direct imports of `@tauri-apps/api` and `@tauri-apps/api/*` in `.svelte` files are blocked by ESLint `no-restricted-imports`.
+- **UI (`src/App.svelte`, `src/lib/features/*/components/`, `src/lib/ui/`)**: Presentation, keyboard shortcuts, local filters, session state, conversion modal, and gesture-protected playback controls. Shared primitives live in `src/lib/ui/` (including `WaveformScrubber.svelte`, generic `DataTable.svelte`, and windowed `VirtualTable.svelte` for large lists). Direct imports of `@tauri-apps/api` and `@tauri-apps/api/*` in `.svelte` files are blocked by ESLint `no-restricted-imports`.
 - **Audio Player (`src/lib/features/player/`)**: Single app-level `<audio>` element hosted in `src/App.svelte` and driven by `createAudioPlayer()` (`state/player.svelte.ts`). Supports `'full'` mode (docked `PlayerBar` with queue, repeat, `localStorage`-persisted volume/mute, and snapshot reconciliation) and `'excerpt'` mode (`SwipeView` / `WaveformPlayer` 20-second excerpts with section jumping). Both surfaces share `WaveformScrubber.svelte`.
 - **Feature API (`src/lib/features/workspace/api/workspace.ts`)**: Owns command names, payload construction, audio stream URL retrieval, and folder picker invocation.
 - **Rust Domain (`src-tauri/src/domain/`)**:
