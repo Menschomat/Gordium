@@ -1,5 +1,5 @@
 <script lang="ts">
-  import DataTable from '$lib/ui/DataTable.svelte';
+  import VirtualTable from '$lib/ui/VirtualTable.svelte';
   import Modal from '$lib/ui/Modal.svelte';
   import type { ResolvedTrackView } from '$lib/features/workspace/api/workspace';
   import { trackDisplayTitle } from '$lib/features/workspace/state/helpers';
@@ -191,9 +191,11 @@
       </p>
     {/if}
 
-    <DataTable
+    <VirtualTable
       items={rows}
       getKey={(r) => r.track.id}
+      colCount={6}
+      rowHeight={36}
       ariaLabel="Auto-Gain preview"
       containerClass="max-h-72"
       tableClass="whitespace-nowrap"
@@ -211,8 +213,12 @@
         </tr>
       {/snippet}
 
-      {#snippet row(row)}
-        <tr class={row.track.id3Locked ? 'opacity-60' : ''}>
+      {#snippet row(row, index, rowHeight)}
+        <tr
+          aria-rowindex={index + 1}
+          style={`height: ${rowHeight}px;`}
+          class={row.track.id3Locked ? 'opacity-60' : ''}
+        >
           <td
             class="max-w-56 truncate px-3 py-2 font-medium text-neutral-900 dark:text-neutral-100"
           >
@@ -267,7 +273,7 @@
           </td>
         </tr>
       {/snippet}
-    </DataTable>
+    </VirtualTable>
   </div>
 
   {#snippet footer()}

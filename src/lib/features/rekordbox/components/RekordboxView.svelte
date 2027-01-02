@@ -10,6 +10,7 @@
   import type { RekordboxSettings } from '$lib/features/workspace/api/workspace';
   import { pathBasename } from '$lib/features/workspace/state/helpers';
   import BulkActionBar from '$lib/ui/BulkActionBar.svelte';
+  import DataTable from '$lib/ui/DataTable.svelte';
   import type {
     RekordboxExportReport,
     RekordboxPullEntry,
@@ -144,6 +145,15 @@
       ? outgoingNewTracks
       : [],
   );
+
+  type OutgoingRow =
+    | { kind: 'matched'; track: (typeof filteredOutgoingMatched)[number] }
+    | { kind: 'new'; track: (typeof filteredOutgoingNew)[number] };
+
+  const outgoingRows = $derived<OutgoingRow[]>([
+    ...filteredOutgoingMatched.map((track) => ({ kind: 'matched' as const, track })),
+    ...filteredOutgoingNew.map((track) => ({ kind: 'new' as const, track })),
+  ]);
 
   async function runScan() {
     const report = await onScan();
@@ -446,91 +456,106 @@
           </div>
         {/if}
 
-        <div class="min-h-0 flex-1 overflow-y-auto">
-          {#if !scanReport}
-            <div class="flex h-48 items-center justify-center text-xs text-neutral-500">
-              Click <strong>Reload XML</strong> to compare your Rekordbox collection with Gordium.
-            </div>
-          {:else if pullableTracks.length === 0}
-            <div
-              class="flex h-48 flex-col items-center justify-center gap-1 text-xs text-neutral-500"
-            >
-              <p class="font-medium text-neutral-800 dark:text-neutral-200">
-                {blanksOnly
-                  ? 'No blank fields to fill from Rekordbox'
-                  : 'No pullable tags from Rekordbox'}
-              </p>
-              <p>
-                {blanksOnly
-                  ? 'Uncheck "Fill blanks only" to include fields where Rekordbox differs from Gordium.'
-                  : `${scanReport.matchedCount} matched tracks checked against ${pathBasename(scanReport.xmlPath)}.`}
-              </p>
-            </div>
-          {:else}
-            <ul class="divide-y divide-neutral-200 text-xs dark:divide-neutral-800">
-              {#each pullableTracks as track (track.trackId)}
-                <li class="flex items-start gap-3 px-4 py-3">
+        {#if !scanReport}
+          <div class="flex h-48 items-center justify-center text-xs text-neutral-500">
+            Click <strong>Reload XML</strong> to compare your Rekordbox collection with Gordium.
+          </div>
+        {:else if pullableTracks.length === 0}
+          <div
+            class="flex h-48 flex-col items-center justify-center gap-1 text-xs text-neutral-500"
+          >
+            <p class="font-medium text-neutral-800 dark:text-neutral-200">
+              {blanksOnly
+                ? 'No blank fields to fill from Rekordbox'
+                : 'No pullable tags from Rekordbox'}
+            </p>
+            <p>
+              {blanksOnly
+                ? 'Uncheck "Fill blanks only" to include fields where Rekordbox differs from Gordium.'
+                : `${scanReport.matchedCount} matched tracks checked against ${pathBasename(scanReport.xmlPath)}.`}
+            </p>
+          </div>
+        {:else}
+          <DataTable
+            items={pullableTracks}
+            getKey={(track) => track.trackId}
+            ariaLabel="Pullable Rekordbox tracks"
+            containerClass="min-h-0 flex-1 border-0 rounded-none"
+            tableClass="text-xs"
+            theadClass="bg-neutral-50 text-2xs dark:bg-neutral-900"
+          >
+            {#snippet header()}
+              <tr>
+                <th class="w-10 px-4 py-2">Select</th>
+                <th class="px-3 py-2">Track</th>
+                <th class="px-4 py-2">Tag changes</th>
+              </tr>
+            {/snippet}
+
+            {#snippet row(track)}
+              <tr>
+                <td class="px-4 py-3 align-top">
                   <input
                     type="checkbox"
                     checked={selectedIds.has(track.trackId)}
                     disabled={track.id3Locked}
                     aria-label={`Select ${track.filename}`}
                     onchange={() => toggleTrack(track.trackId)}
-                    class="mt-1 accent-amber-600"
+                    class="mt-0.5 accent-amber-600"
                   />
-                  <div class="min-w-0 flex-1 space-y-1.5">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
-                        {track.filename}
-                      </span>
+                </td>
+                <td class="px-3 py-3 align-top">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
+                      {track.filename}
+                    </span>
+                    <span
+                      class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+                    >
+                      {track.format}
+                    </span>
+                    {#if track.convertedFromFormat}
                       <span
-                        class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+                        title={`Rekordbox points to the old ${track.convertedFromFormat} file; exporting XML will relink cues & playlists to this ${track.format} file.`}
+                        class="rounded bg-sky-500/15 px-1.5 py-0.5 text-2xs font-medium text-sky-800 dark:text-sky-200"
                       >
-                        {track.format}
+                        {track.convertedFromFormat} → {track.format}
                       </span>
-                      {#if track.convertedFromFormat}
-                        <span
-                          title={`Rekordbox points to the old ${track.convertedFromFormat} file; exporting XML will relink cues & playlists to this ${track.format} file.`}
-                          class="rounded bg-sky-500/15 px-1.5 py-0.5 text-2xs font-medium text-sky-800 dark:text-sky-200"
-                        >
-                          {track.convertedFromFormat} → {track.format}
-                        </span>
-                      {/if}
-                      {#if track.id3Locked}
-                        <span
-                          class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-2xs font-medium text-amber-800 dark:text-amber-200"
-                        >
-                          <LockSimple size={11} aria-hidden="true" />
-                          Locked (convert to AIFF)
-                        </span>
-                      {/if}
-                    </div>
-                    <div class="flex flex-wrap gap-1.5">
-                      {#each track.pullDiffs as diff (diff.field)}
-                        <span
-                          class="inline-flex max-w-full items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-2xs dark:border-neutral-700 dark:bg-neutral-800/70"
-                        >
-                          <strong class="text-neutral-500 dark:text-neutral-400">
-                            {fieldLabel(diff.field)}:
-                          </strong>
-                          <span
-                            class="truncate text-neutral-600 line-through dark:text-neutral-400"
-                          >
-                            {diff.gordiumValue ?? 'Empty'}
-                          </span>
-                          <span aria-hidden="true">→</span>
-                          <span class="truncate font-medium text-emerald-700 dark:text-emerald-300">
-                            {diff.rekordboxValue}
-                          </span>
-                        </span>
-                      {/each}
-                    </div>
+                    {/if}
+                    {#if track.id3Locked}
+                      <span
+                        class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-2xs font-medium text-amber-800 dark:text-amber-200"
+                      >
+                        <LockSimple size={11} aria-hidden="true" />
+                        Locked (convert to AIFF)
+                      </span>
+                    {/if}
                   </div>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </div>
+                </td>
+                <td class="px-4 py-3">
+                  <div class="flex flex-wrap gap-1.5">
+                    {#each track.pullDiffs as diff (diff.field)}
+                      <span
+                        class="inline-flex max-w-full items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-2xs dark:border-neutral-700 dark:bg-neutral-800/70"
+                      >
+                        <strong class="text-neutral-500 dark:text-neutral-400">
+                          {fieldLabel(diff.field)}:
+                        </strong>
+                        <span class="truncate text-neutral-600 line-through dark:text-neutral-400">
+                          {diff.gordiumValue ?? 'Empty'}
+                        </span>
+                        <span aria-hidden="true">→</span>
+                        <span class="truncate font-medium text-emerald-700 dark:text-emerald-300">
+                          {diff.rekordboxValue}
+                        </span>
+                      </span>
+                    {/each}
+                  </div>
+                </td>
+              </tr>
+            {/snippet}
+          </DataTable>
+        {/if}
       </div>
     {:else}
       <!-- Push to Rekordbox -->
@@ -686,89 +711,112 @@
             </div>
           {/if}
 
-          <div class="min-h-0 flex-1 overflow-y-auto">
-            {#if !scanReport}
-              <div class="flex h-32 items-center justify-center text-xs text-neutral-500">
-                Click <strong>Reload XML</strong> to preview outgoing changes.
-              </div>
-            {:else if filteredOutgoingMatched.length === 0 && filteredOutgoingNew.length === 0}
-              <div class="flex h-32 items-center justify-center text-xs text-neutral-500">
-                No outgoing changes in this view.
-              </div>
-            {:else}
-              <ul class="divide-y divide-neutral-200 text-xs dark:divide-neutral-800">
-                {#each filteredOutgoingMatched as track (track.trackId)}
-                  <li class="space-y-1.5 px-4 py-2.5">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
-                        {track.filename}
-                      </span>
-                      <span
-                        class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
-                      >
-                        {track.format}
-                      </span>
-                      {#if track.convertedFromFormat}
+          {#if !scanReport}
+            <div class="flex h-32 items-center justify-center text-xs text-neutral-500">
+              Click <strong>Reload XML</strong> to preview outgoing changes.
+            </div>
+          {:else if outgoingRows.length === 0}
+            <div class="flex h-32 items-center justify-center text-xs text-neutral-500">
+              No outgoing changes in this view.
+            </div>
+          {:else}
+            <DataTable
+              items={outgoingRows}
+              getKey={(entry) => `${entry.kind}:${entry.track.trackId}`}
+              ariaLabel="Outgoing Rekordbox changes"
+              containerClass="min-h-0 flex-1 border-0 rounded-none"
+              tableClass="text-xs"
+              theadClass="bg-neutral-50 text-2xs dark:bg-neutral-900"
+            >
+              {#snippet header()}
+                <tr>
+                  <th class="px-4 py-2">Track</th>
+                  <th class="px-4 py-2">Changes</th>
+                </tr>
+              {/snippet}
+
+              {#snippet row(entry)}
+                {#if entry.kind === 'matched'}
+                  <tr>
+                    <td class="px-4 py-2.5 align-top">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
+                          {entry.track.filename}
+                        </span>
                         <span
-                          class="rounded bg-sky-500/15 px-1.5 py-0.5 text-2xs font-medium text-sky-800 dark:text-sky-200"
+                          class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
                         >
-                          {track.convertedFromFormat} → {track.format}
+                          {entry.track.format}
+                        </span>
+                        {#if entry.track.convertedFromFormat}
+                          <span
+                            class="rounded bg-sky-500/15 px-1.5 py-0.5 text-2xs font-medium text-sky-800 dark:text-sky-200"
+                          >
+                            {entry.track.convertedFromFormat} → {entry.track.format}
+                          </span>
+                        {/if}
+                      </div>
+                    </td>
+                    <td class="px-4 py-2.5">
+                      {#if entry.track.pushDiffs.length > 0}
+                        <div class="flex flex-wrap gap-1.5">
+                          {#each entry.track.pushDiffs as diff (diff.field)}
+                            <span
+                              class="inline-flex max-w-full items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-2xs dark:border-neutral-700 dark:bg-neutral-800/70"
+                            >
+                              <strong class="text-neutral-500 dark:text-neutral-400">
+                                {fieldLabel(diff.field)}:
+                              </strong>
+                              <span
+                                class="truncate text-neutral-600 line-through dark:text-neutral-400"
+                              >
+                                {diff.rekordboxValue ?? 'Empty'}
+                              </span>
+                              <span aria-hidden="true">→</span>
+                              <span
+                                class="truncate font-medium text-emerald-700 dark:text-emerald-300"
+                              >
+                                {diff.gordiumValue}
+                              </span>
+                            </span>
+                          {/each}
+                        </div>
+                      {/if}
+                    </td>
+                  </tr>
+                {:else}
+                  <tr>
+                    <td class="px-4 py-2.5">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
+                          {entry.track.filename}
+                        </span>
+                        <span
+                          class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+                        >
+                          {entry.track.format}
+                        </span>
+                        <span
+                          class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-2xs font-medium text-emerald-800 dark:text-emerald-200"
+                        >
+                          New
+                        </span>
+                      </div>
+                    </td>
+                    <td class="px-4 py-2.5">
+                      {#if entry.track.genre}
+                        <span
+                          class="rounded border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-2xs text-neutral-700 dark:border-neutral-700 dark:bg-neutral-800/70 dark:text-neutral-200"
+                        >
+                          Genre: {entry.track.genre}
                         </span>
                       {/if}
-                    </div>
-                    {#if track.pushDiffs.length > 0}
-                      <div class="flex flex-wrap gap-1.5">
-                        {#each track.pushDiffs as diff (diff.field)}
-                          <span
-                            class="inline-flex max-w-full items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-2xs dark:border-neutral-700 dark:bg-neutral-800/70"
-                          >
-                            <strong class="text-neutral-500 dark:text-neutral-400">
-                              {fieldLabel(diff.field)}:
-                            </strong>
-                            <span
-                              class="truncate text-neutral-600 line-through dark:text-neutral-400"
-                            >
-                              {diff.rekordboxValue ?? 'Empty'}
-                            </span>
-                            <span aria-hidden="true">→</span>
-                            <span
-                              class="truncate font-medium text-emerald-700 dark:text-emerald-300"
-                            >
-                              {diff.gordiumValue}
-                            </span>
-                          </span>
-                        {/each}
-                      </div>
-                    {/if}
-                  </li>
-                {/each}
-                {#each filteredOutgoingNew as track (track.trackId)}
-                  <li class="flex flex-wrap items-center gap-2 px-4 py-2.5">
-                    <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
-                      {track.filename}
-                    </span>
-                    <span
-                      class="rounded bg-neutral-100 px-1.5 py-0.5 text-2xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
-                    >
-                      {track.format}
-                    </span>
-                    <span
-                      class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-2xs font-medium text-emerald-800 dark:text-emerald-200"
-                    >
-                      New
-                    </span>
-                    {#if track.genre}
-                      <span
-                        class="rounded border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-2xs text-neutral-700 dark:border-neutral-700 dark:bg-neutral-800/70 dark:text-neutral-200"
-                      >
-                        Genre: {track.genre}
-                      </span>
-                    {/if}
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          </div>
+                    </td>
+                  </tr>
+                {/if}
+              {/snippet}
+            </DataTable>
+          {/if}
         </div>
       </div>
     {/if}

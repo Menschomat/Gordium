@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import DataTable from '$lib/ui/DataTable.svelte';
   import Modal from '$lib/ui/Modal.svelte';
   import {
     formatBytes,
@@ -98,29 +99,45 @@
       </p>
     </div>
 
-    <ul class="mt-3 divide-y divide-neutral-200 text-xs dark:divide-neutral-800">
-      {#each report.items as item, i (`${item.trackId}-${i}`)}
-        <li class="flex items-start justify-between gap-3 py-2">
-          <div class="min-w-0">
+    <DataTable
+      items={report.items}
+      getKey={(item, i) => `${item.trackId}-${i}`}
+      ariaLabel="Conversion results"
+      containerClass="mt-3 max-h-72"
+      tableClass="text-xs"
+      theadClass="bg-neutral-50 text-2xs dark:bg-neutral-900"
+    >
+      {#snippet header()}
+        <tr>
+          <th class="px-3 py-1.5">File</th>
+          <th class="px-3 py-1.5 text-right">Status</th>
+        </tr>
+      {/snippet}
+
+      {#snippet row(item)}
+        <tr>
+          <td class="px-3 py-2">
             <div class="truncate font-medium text-neutral-900 dark:text-neutral-100">
               {item.sourceFilename}
             </div>
             <div class="text-neutral-500 dark:text-neutral-400">{item.message}</div>
-          </div>
-          <span
-            class={`shrink-0 rounded-full px-2 py-0.5 text-2xs font-semibold uppercase ${
-              item.status === 'verified'
-                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                : item.status === 'failed'
-                  ? 'bg-red-500/15 text-red-700 dark:text-red-300'
-                  : 'bg-neutral-500/15 text-neutral-600 dark:text-neutral-300'
-            }`}
-          >
-            {item.status}
-          </span>
-        </li>
-      {/each}
-    </ul>
+          </td>
+          <td class="px-3 py-2 text-right align-top">
+            <span
+              class={`shrink-0 rounded-full px-2 py-0.5 text-2xs font-semibold uppercase ${
+                item.status === 'verified'
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                  : item.status === 'failed'
+                    ? 'bg-red-500/15 text-red-700 dark:text-red-300'
+                    : 'bg-neutral-500/15 text-neutral-600 dark:text-neutral-300'
+              }`}
+            >
+              {item.status}
+            </span>
+          </td>
+        </tr>
+      {/snippet}
+    </DataTable>
   {:else if isLoadingPreview}
     <p class="py-8 text-center text-xs text-neutral-500 dark:text-neutral-400">
       Scanning files to convert…
@@ -171,10 +188,24 @@
       </div>
     {/if}
 
-    <ul class="divide-y divide-neutral-200 text-xs dark:divide-neutral-800">
-      {#each preview.items as item, i (`${item.trackId}-${i}`)}
-        <li class="flex items-start justify-between gap-3 py-2">
-          <div class="min-w-0">
+    <DataTable
+      items={preview.items}
+      getKey={(item, i) => `${item.trackId}-${i}`}
+      ariaLabel="Conversion preview"
+      containerClass="max-h-72"
+      tableClass="text-xs"
+      theadClass="bg-neutral-50 text-2xs dark:bg-neutral-900"
+    >
+      {#snippet header()}
+        <tr>
+          <th class="px-3 py-1.5">File</th>
+          <th class="px-3 py-1.5 text-right">Size</th>
+        </tr>
+      {/snippet}
+
+      {#snippet row(item)}
+        <tr>
+          <td class="px-3 py-2">
             <div class="truncate font-medium text-neutral-900 dark:text-neutral-100">
               {item.sourceFilename}
             </div>
@@ -189,13 +220,15 @@
                 {warning}
               </div>
             {/each}
-          </div>
-          <span class="shrink-0 text-2xs text-neutral-500 tabular-nums dark:text-neutral-400">
+          </td>
+          <td
+            class="px-3 py-2 text-right align-top text-2xs text-neutral-500 tabular-nums dark:text-neutral-400"
+          >
             {item.action === 'convert' ? `~${formatBytes(item.estimatedBytes)}` : 'Skipped'}
-          </span>
-        </li>
-      {/each}
-    </ul>
+          </td>
+        </tr>
+      {/snippet}
+    </DataTable>
   {/if}
 
   {#snippet footer()}

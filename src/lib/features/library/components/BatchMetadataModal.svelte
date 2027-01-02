@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DataTable from '$lib/ui/DataTable.svelte';
   import Modal from '$lib/ui/Modal.svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import {
@@ -179,84 +180,101 @@
       </label>
     </div>
 
-    <ul
-      class="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"
+    <DataTable
+      items={report.items}
+      getKey={(item) => item.trackId}
+      ariaLabel="MusicBrainz match results"
+      containerClass="max-h-80"
+      tableClass="text-xs"
+      theadClass="bg-neutral-50 text-2xs dark:bg-neutral-900"
     >
-      {#each report.items as item (item.trackId)}
-        <li class="flex items-start gap-3 px-3 py-2.5">
-          <input
-            type="checkbox"
-            aria-label={`Apply match for ${item.filename}`}
-            disabled={item.candidates.length === 0 || item.canceled}
-            checked={checkedIds.has(item.trackId)}
-            onchange={() => toggleRow(item.trackId)}
-            class="mt-0.5 accent-amber-600"
-          />
-          <div class="min-w-0 flex-1 space-y-1">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="truncate font-medium text-neutral-900 dark:text-neutral-100">
+      {#snippet header()}
+        <tr>
+          <th class="w-10 px-3 py-1.5">Apply</th>
+          <th class="px-3 py-1.5">Track &amp; candidate</th>
+          <th class="px-3 py-1.5 text-right">Confidence</th>
+        </tr>
+      {/snippet}
+
+      {#snippet row(item)}
+        <tr>
+          <td class="px-3 py-2.5 align-top">
+            <input
+              type="checkbox"
+              aria-label={`Apply match for ${item.filename}`}
+              disabled={item.candidates.length === 0 || item.canceled}
+              checked={checkedIds.has(item.trackId)}
+              onchange={() => toggleRow(item.trackId)}
+              class="mt-0.5 accent-amber-600"
+            />
+          </td>
+          <td class="px-3 py-2.5">
+            <div class="space-y-1">
+              <div class="truncate font-medium text-neutral-900 dark:text-neutral-100">
                 {item.filename}
-              </span>
-              {#if item.canceled}
-                <span class="text-neutral-500 dark:text-neutral-400">Canceled</span>
-              {:else if item.error}
-                <span class="text-red-600 dark:text-red-400">Error</span>
-              {:else if item.candidates.length === 0}
-                <span class="text-neutral-500 dark:text-neutral-400">No match</span>
-              {:else}
-                <span
-                  class={`rounded-full px-2 py-0.5 text-2xs font-semibold uppercase ${badgeClass(selectedCandidate(item.trackId, item.candidates)?.confidence ?? 'low')}`}
-                >
-                  {selectedCandidate(item.trackId, item.candidates)?.confidence}
-                  ({selectedCandidate(item.trackId, item.candidates)?.confidenceScore}%)
-                </span>
+              </div>
+
+              {#if item.error}
+                <p class="text-2xs text-red-600 dark:text-red-400">{item.error}</p>
+              {:else if item.candidates.length > 0}
+                <div class="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label={`Candidate for ${item.filename}`}
+                    value={chosenCandidateIdx.get(item.trackId) ?? 0}
+                    onchange={(e) =>
+                      chosenCandidateIdx.set(item.trackId, Number(e.currentTarget.value))}
+                    class="max-w-full py-1 text-2xs"
+                  >
+                    {#each item.candidates as cand, idx (cand.mbid)}
+                      <option value={idx}>
+                        {cand.artist} — {cand.title}
+                        {cand.releaseAlbum ? ` · ${cand.releaseAlbum}` : ''}
+                        {cand.year ? ` (${cand.year})` : ''}
+                        {cand.durationSecs ? ` · ${formatDuration(cand.durationSecs)}` : ''}
+                      </option>
+                    {/each}
+                  </select>
+                </div>
+                {#if selectedCandidate(item.trackId, item.candidates)}
+                  <div class="flex flex-wrap gap-1.5 text-2xs">
+                    {#each selectedCandidate(item.trackId, item.candidates)?.reasons ?? [] as reason, ri (ri)}
+                      <span
+                        class="rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-800 dark:text-emerald-200"
+                      >
+                        {reason}
+                      </span>
+                    {/each}
+                    {#each selectedCandidate(item.trackId, item.candidates)?.warnings ?? [] as warning, wi (wi)}
+                      <span
+                        class="rounded bg-amber-500/10 px-1.5 py-0.5 text-amber-800 dark:text-amber-200"
+                      >
+                        {warning}
+                      </span>
+                    {/each}
+                  </div>
+                {/if}
               {/if}
             </div>
-
-            {#if item.error}
-              <p class="text-2xs text-red-600 dark:text-red-400">{item.error}</p>
-            {:else if item.candidates.length > 0}
-              <div class="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label={`Candidate for ${item.filename}`}
-                  value={chosenCandidateIdx.get(item.trackId) ?? 0}
-                  onchange={(e) =>
-                    chosenCandidateIdx.set(item.trackId, Number(e.currentTarget.value))}
-                  class="max-w-full py-1 text-2xs"
-                >
-                  {#each item.candidates as cand, idx (cand.mbid)}
-                    <option value={idx}>
-                      {cand.artist} — {cand.title}
-                      {cand.releaseAlbum ? ` · ${cand.releaseAlbum}` : ''}
-                      {cand.year ? ` (${cand.year})` : ''}
-                      {cand.durationSecs ? ` · ${formatDuration(cand.durationSecs)}` : ''}
-                    </option>
-                  {/each}
-                </select>
-              </div>
-              {#if selectedCandidate(item.trackId, item.candidates)}
-                <div class="flex flex-wrap gap-1.5 text-2xs">
-                  {#each selectedCandidate(item.trackId, item.candidates)?.reasons ?? [] as reason, ri (ri)}
-                    <span
-                      class="rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-800 dark:text-emerald-200"
-                    >
-                      {reason}
-                    </span>
-                  {/each}
-                  {#each selectedCandidate(item.trackId, item.candidates)?.warnings ?? [] as warning, wi (wi)}
-                    <span
-                      class="rounded bg-amber-500/10 px-1.5 py-0.5 text-amber-800 dark:text-amber-200"
-                    >
-                      {warning}
-                    </span>
-                  {/each}
-                </div>
-              {/if}
+          </td>
+          <td class="px-3 py-2.5 text-right align-top whitespace-nowrap">
+            {#if item.canceled}
+              <span class="text-neutral-500 dark:text-neutral-400">Canceled</span>
+            {:else if item.error}
+              <span class="text-red-600 dark:text-red-400">Error</span>
+            {:else if item.candidates.length === 0}
+              <span class="text-neutral-500 dark:text-neutral-400">No match</span>
+            {:else}
+              <span
+                class={`rounded-full px-2 py-0.5 text-2xs font-semibold uppercase ${badgeClass(selectedCandidate(item.trackId, item.candidates)?.confidence ?? 'low')}`}
+              >
+                {selectedCandidate(item.trackId, item.candidates)?.confidence}
+                ({selectedCandidate(item.trackId, item.candidates)?.confidenceScore}%)
+              </span>
             {/if}
-          </div>
-        </li>
-      {/each}
-    </ul>
+          </td>
+        </tr>
+      {/snippet}
+    </DataTable>
   {/if}
   {#snippet footer()}
     <button
