@@ -1,259 +1,117 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import type { AudioPlayer } from '$lib/features/player/state/player.svelte';
+  import { formatDuration } from '$lib/features/workspace/api/workspace';
   import WaveformScrubber from '$lib/ui/WaveformScrubber.svelte';
-  import {
-    formatDuration,
-    getAudioStreamUrl,
-    getTrackWaveform,
-    type WaveformData,
-  } from '$lib/features/workspace/api/workspace';
 
   interface Props {
+    player: AudioPlayer;
     trackId: string;
     durationHint: number | null;
     autoPlayRequested: boolean;
-    onPlaybackStateChange?: (playing: boolean) => void;
-    onSkipRequested?: () => void;
+    onPlaybackStateChange?: ((playing: boolean) => void) | undefined;
+    onSkipRequested?: (() => void) | undefined;
   }
 
-  const EXCERPT_SECS = 20;
+  let {
+    player,
+    trackId,
+    durationHint,
+    autoPlayRequested,
+    onPlaybackStateChange,
+    onSkipRequested,
+  }: Props = $props();
 
-  let { trackId, durationHint, autoPlayRequested, onPlaybackStateChange, onSkipRequested }: Props =
-    $props();
+  const isCurrent = $derived(player.mode === 'excerpt' && player.currentTrackId === trackId);
+  const isPlaying = $derived(isCurrent && player.isPlaying);
+  const currentTime = $derived(isCurrent ? player.currentTime : 0);
+  const effectiveDuration = $derived(isCurrent ? player.effectiveDuration : (durationHint ?? 0));
+  const waveform = $derived(isCurrent ? player.waveform : null);
+  const isLoadingWaveform = $derived(isCurrent && player.isLoadingWaveform);
+  const waveformUnavailable = $derived(isCurrent && player.waveformUnavailable);
+  const audioError = $derived(isCurrent ? player.audioError : '');
 
-  let audioEl = $state<HTMLAudioElement | null>(null);
-  let currentStreamUrl: string | null = null;
-  let waveform = $state<WaveformData | null>(null);
-  let waveformUnavailable = $state(false);
-  let isPlaying = $state(false);
-  let isLoadingWaveform = $state(false);
-  let audioError = $state('');
-  let currentTime = $state(0);
-  let totalDuration = $state(0);
-  let excerptStart = $state(0);
-  let sectionIndex = $state(0);
-  let volume = $state(0.85);
-  let isScrubbing = $state(false);
-  let activeToken = 0;
-
-  const effectiveDuration = $derived(
-    totalDuration > 0 ? totalDuration : (waveform?.durationSecs ?? durationHint ?? 0),
-  );
-  const excerptEnd = $derived(Math.min(effectiveDuration, excerptStart + EXCERPT_SECS));
-
-  function computeExcerptStart(duration: number, idx: number): number {
-    if (!Number.isFinite(duration) || duration <= EXCERPT_SECS) {
-      return 0;
-    }
-    const maxStart = Math.max(0, duration - EXCERPT_SECS);
-    const ratios = [0.5, 0.25, 0.72, 0.1, 0.85];
-    const ratio = ratios[idx % ratios.length] ?? 0.5;
-    return Math.max(0, Math.min(maxStart, duration * ratio));
-  }
-
-  function stopAudioInternal() {
-    if (audioEl) {
-      audioEl.pause();
-    }
-    isPlaying = false;
-    onPlaybackStateChange?.(false);
-  }
-
-  async function ensureStreamUrl(token: number, id: string): Promise<string | null> {
-    if (token !== activeToken) return null;
-    if (currentStreamUrl) return currentStreamUrl;
-    try {
-      const url = await getAudioStreamUrl(id);
-      if (token !== activeToken || !audioEl) return null;
-      currentStreamUrl = url;
-      audioEl.src = url;
-      audioEl.volume = volume;
-      audioEl.load();
-      return url;
-    } catch {
-      if (token !== activeToken) return null;
-      audioError = 'Audio stream could not be prepared. Click Retry or Skip to continue.';
-      return null;
-    }
-  }
-
-  // Load real waveform asynchronously & attach instant loopback HTTP Range stream.
+  // Load excerpt into the shared audio engine when trackId changes.
   $effect(() => {
     const currentId = trackId;
+    const hint = untrack(() => durationHint);
     const shouldAutoPlay = untrack(() => autoPlayRequested);
-    const token = ++activeToken;
-
-    untrack(() => stopAudioInternal());
-    currentStreamUrl = null;
-    if (audioEl) {
-      audioEl.removeAttribute('src');
-      audioEl.load();
-    }
-
-    waveform = null;
-    waveformUnavailable = false;
-    audioError = '';
-    currentTime = 0;
-    totalDuration = 0;
-    excerptStart = 0;
-    sectionIndex = 0;
-
-    isLoadingWaveform = true;
-    void getTrackWaveform(currentId, 80)
-      .then((data) => {
-        if (token !== activeToken) return;
-        waveform = data;
-        if (totalDuration <= 0 && data.durationSecs > 0) {
-          totalDuration = data.durationSecs;
-          excerptStart = computeExcerptStart(data.durationSecs, 0);
-        }
-      })
-      .catch(() => {
-        if (token !== activeToken) return;
-        waveformUnavailable = true;
-      })
-      .finally(() => {
-        if (token !== activeToken) return;
-        isLoadingWaveform = false;
+    untrack(() => {
+      player.loadExcerpt(currentId, {
+        durationHint: hint,
+        autoPlay: shouldAutoPlay,
+        buckets: 80,
       });
-
-    void ensureStreamUrl(token, currentId).then((url) => {
-      if (url && shouldAutoPlay && token === activeToken) {
-        void startExcerpt(token, true);
-      }
     });
 
     return () => {
-      if (token === activeToken) {
-        activeToken++;
-      }
-      if (audioEl) {
-        audioEl.pause();
-      }
+      untrack(() => {
+        if (player.mode === 'excerpt' && player.currentTrackId === currentId) {
+          player.pause();
+        }
+      });
     };
   });
 
+  // Notify parent when playback state changes for this excerpt track.
   $effect(() => {
-    if (audioEl) {
-      audioEl.volume = volume;
-    }
+    const playing = isPlaying;
+    untrack(() => {
+      onPlaybackStateChange?.(playing);
+    });
   });
 
-  async function startExcerpt(token: number, forceStart: boolean) {
-    if (!audioEl || token !== activeToken) return;
-    audioError = '';
-    const url = await ensureStreamUrl(token, trackId);
-    if (!url || token !== activeToken || !audioEl) return;
-
-    const dur = effectiveDuration;
-    if (forceStart || currentTime < excerptStart || currentTime >= excerptEnd - 0.1) {
-      const start = computeExcerptStart(dur, sectionIndex);
-      excerptStart = start;
-      try {
-        audioEl.currentTime = start;
-        currentTime = start;
-      } catch {
-        // Metadata may not be loaded yet; loadedmetadata handler will clamp.
-      }
-    }
-    try {
-      await audioEl.play();
-      if (token !== activeToken) {
-        audioEl.pause();
-        return;
-      }
-      isPlaying = true;
-      onPlaybackStateChange?.(true);
-    } catch {
-      if (token !== activeToken) return;
-      isPlaying = false;
-      onPlaybackStateChange?.(false);
-      audioError = 'Audio preview could not start. Click Retry or Skip to continue.';
-    }
-  }
-
   export async function togglePlay() {
-    if (!audioEl) return;
-    if (isPlaying) {
-      stopAudioInternal();
-    } else {
-      await startExcerpt(activeToken, false);
+    if (!isCurrent) {
+      player.loadExcerpt(trackId, {
+        durationHint,
+        autoPlay: true,
+        buckets: 80,
+      });
+      return;
     }
+    await player.togglePlay();
   }
 
   export async function replayExcerpt() {
-    await startExcerpt(activeToken, true);
+    if (!isCurrent) {
+      player.loadExcerpt(trackId, {
+        durationHint,
+        autoPlay: true,
+        buckets: 80,
+      });
+      return;
+    }
+    await player.replayExcerpt();
   }
 
   export async function jumpToAnotherSection() {
-    sectionIndex += 1;
-    await startExcerpt(activeToken, true);
-  }
-
-  function retryLoad() {
-    audioError = '';
-    currentStreamUrl = null;
-    void startExcerpt(activeToken, true);
-  }
-
-  function handleLoadedMetadata() {
-    if (!audioEl) return;
-    if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
-      totalDuration = audioEl.duration;
-      excerptStart = computeExcerptStart(audioEl.duration, sectionIndex);
-      if (currentTime === 0 && excerptStart > 0) {
-        audioEl.currentTime = excerptStart;
-        currentTime = excerptStart;
-      }
+    if (!isCurrent) {
+      player.loadExcerpt(trackId, {
+        durationHint,
+        autoPlay: true,
+        buckets: 80,
+      });
+      return;
     }
+    await player.jumpToAnotherSection();
   }
 
-  function handleTimeUpdate() {
-    if (!audioEl || isScrubbing) return;
-    currentTime = audioEl.currentTime;
-    if (effectiveDuration > EXCERPT_SECS && currentTime >= excerptEnd) {
-      stopAudioInternal();
-    }
-  }
-
-  function handleEnded() {
-    stopAudioInternal();
-  }
-
-  function handleAudioError() {
-    if (!currentStreamUrl) return;
-    isPlaying = false;
-    onPlaybackStateChange?.(false);
-    audioError = 'Audio file could not be decoded or played.';
-  }
-
-  function handleSeek(targetTime: number) {
-    currentTime = targetTime;
-    excerptStart = Math.max(0, Math.min(Math.max(0, effectiveDuration - EXCERPT_SECS), targetTime));
-    if (audioEl && currentStreamUrl) {
-      audioEl.currentTime = targetTime;
-    }
+  function handleVolumeInput(event: Event) {
+    const value = Number((event.currentTarget as HTMLInputElement).value);
+    player.setVolume(value);
   }
 </script>
 
 <div class="space-y-3" data-no-swipe="true">
-  <audio
-    bind:this={audioEl}
-    preload="metadata"
-    onloadedmetadata={handleLoadedMetadata}
-    ontimeupdate={handleTimeUpdate}
-    onended={handleEnded}
-    onerror={handleAudioError}
-  ></audio>
-
   <WaveformScrubber
     {waveform}
     isLoading={isLoadingWaveform}
     unavailable={waveformUnavailable}
     {currentTime}
     duration={effectiveDuration}
-    onSeek={handleSeek}
-    onScrubStateChange={(scrubbing) => (isScrubbing = scrubbing)}
+    onSeek={(target) => player.seek(target)}
+    onScrubStateChange={(scrubbing) => player.setScrubbing(scrubbing)}
   />
 
   <!-- Time & controls -->
@@ -295,7 +153,8 @@
         min="0"
         max="1"
         step="0.05"
-        bind:value={volume}
+        value={player.volume}
+        oninput={handleVolumeInput}
         aria-label="Volume"
         class="w-16 accent-amber-600"
       />
@@ -309,7 +168,9 @@
     >
       <span>{audioError}</span>
       <div class="flex items-center gap-2">
-        <button type="button" onclick={retryLoad} class="font-medium underline">Retry</button>
+        <button type="button" onclick={() => void player.retryLoad()} class="font-medium underline">
+          Retry
+        </button>
         {#if onSkipRequested}
           <button type="button" onclick={onSkipRequested} class="font-medium underline">
             Skip (Later)

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import ArrowCounterClockwise from 'phosphor-svelte/lib/ArrowCounterClockwise';
   import ArrowSquareOut from 'phosphor-svelte/lib/ArrowSquareOut';
   import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
@@ -6,6 +7,7 @@
   import Trash from 'phosphor-svelte/lib/Trash';
   import { SvelteMap } from 'svelte/reactivity';
   import MetadataWorkbenchModal from '$lib/features/library/components/MetadataWorkbenchModal.svelte';
+  import { createAudioPlayer, type AudioPlayer } from '$lib/features/player/state/player.svelte';
   import {
     formatDuration,
     openExternalUrl,
@@ -33,6 +35,7 @@
     snapshot: WorkspaceSnapshot;
     mode: SwipeMode;
     isBusy: boolean;
+    player?: AudioPlayer | undefined;
     artworkBaseUrl?: string;
     onModeChange: (mode: SwipeMode) => void;
     onAssignTrack: (trackId: string, genreId: string) => Promise<boolean>;
@@ -72,6 +75,7 @@
     snapshot,
     mode,
     isBusy,
+    player: externalPlayer,
     artworkBaseUrl = '',
     onModeChange,
     onAssignTrack,
@@ -93,6 +97,23 @@
   let scopeRootId = $state('');
   let queueIds = $state<string[]>([]);
   let sessionTotal = $state(0);
+
+  // Use the app-level shared player when provided; fall back to a local instance for isolated tests.
+  const localPlayer = $derived(externalPlayer ? null : createAudioPlayer());
+  const activePlayer = $derived(externalPlayer ?? localPlayer!);
+  let localAudioEl = $state<HTMLAudioElement | null>(null);
+
+  $effect(() => {
+    if (localPlayer && localAudioEl) {
+      localPlayer.attachAudioElement(localAudioEl);
+    }
+  });
+
+  onDestroy(() => {
+    if (activePlayer.mode === 'excerpt') {
+      activePlayer.pause();
+    }
+  });
   let sessionAssignedCount = $state(0);
   let sessionDeferredCount = $state(0);
   const sessionGenreCounts = new SvelteMap<string, number>();
@@ -771,8 +792,19 @@
       </div>
 
       <div class="mt-5">
+        {#if !externalPlayer}
+          <audio
+            bind:this={localAudioEl}
+            preload="metadata"
+            onloadedmetadata={() => localPlayer?.handleLoadedMetadata()}
+            ontimeupdate={() => localPlayer?.handleTimeUpdate()}
+            onended={() => localPlayer?.handleEnded()}
+            onerror={() => localPlayer?.handleAudioError()}
+          ></audio>
+        {/if}
         <WaveformPlayer
           bind:this={waveformPlayer}
+          player={activePlayer}
           trackId={currentTrack.id}
           durationHint={currentTrack.durationSecs}
           autoPlayRequested={keepPlayingNext}
